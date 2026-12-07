@@ -56,7 +56,16 @@ export function PillarPresentation() {
               <dt>
                 {pillar.name} <span>— {pillar.tagline}</span>
               </dt>
-              <dd>{pillar.description}</dd>
+              <dd>
+                {pillar.description}
+                {pillar.id === 'infra' && (
+                  <p>
+                    <Link className="button button-outline" href="/infra">
+                      Ouvrir Gaindé Infra
+                    </Link>
+                  </p>
+                )}
+              </dd>
             </div>
           ))}
         </dl>

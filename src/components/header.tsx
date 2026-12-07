@@ -16,6 +16,7 @@ export function Header({ mediaPublicEnabled = false }: { mediaPublicEnabled?: bo
   const [mobileOpen, setMobileOpen] = useState(false);
   const store = useStore();
   const pathname = usePathname();
+  const infraActive = pathname === '/infra' || pathname.startsWith('/infra/');
   const megaRef = useRef<HTMLDivElement>(null);
   const collectionsTrigger = useRef<HTMLButtonElement>(null);
   const openedByHover = useRef(false);
@@ -143,6 +144,14 @@ export function Header({ mediaPublicEnabled = false }: { mediaPublicEnabled?: bo
           <Link href="/contact?subject=personnalisation" className="nav-link" onClick={close}>
             Votre équipe
           </Link>
+          <Link
+            href="/infra"
+            className={`nav-link ${infraActive ? 'current' : ''}`}
+            aria-current={infraActive ? 'page' : undefined}
+            onClick={close}
+          >
+            Gaindé Infra
+          </Link>
           {mediaPublicEnabled && (
             <Link
               href="/media"
@@ -213,6 +222,9 @@ export function Header({ mediaPublicEnabled = false }: { mediaPublicEnabled?: bo
             onClick={close}
           >
             La boutique <ArrowUpRight />
+          </Link>
+          <Link href="/infra" aria-current={infraActive ? 'page' : undefined} onClick={close}>
+            Gaindé Infra <ArrowUpRight aria-hidden="true" />
           </Link>
           {mediaPublicEnabled && (
             <Link href="/media" onClick={close}>

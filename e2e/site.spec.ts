@@ -49,6 +49,28 @@ test('entrée boutique, accueil accessible au menu et anciennes collections', as
   expect(errors).toEqual([]);
 });
 
+test('Gaindé Infra est accessible depuis le menu et signale la section active', async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto('/contact');
+  const openMenu = page.getByRole('button', { name: 'Ouvrir le menu' });
+  if (isMobile) await openMenu.click();
+  const menu = page.getByRole('navigation', {
+    name: isMobile ? 'Navigation mobile' : 'Navigation principale',
+  });
+  const infra = menu.getByRole('link', { name: 'Gaindé Infra', exact: true });
+  await infra.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/infra\/inscription$/);
+  await expect(page.getByRole('heading', { name: 'Créer mon espace de gestion' })).toBeVisible();
+  if (isMobile) {
+    await expect(page.getByRole('dialog', { name: 'Gaindé Sportif' })).toHaveCount(0);
+    await openMenu.click();
+  }
+  await expect(infra).toHaveAttribute('aria-current', 'page');
+});
+
 test('recherche et états vides', async ({ page }) => {
   await page.route('**/api/catalogue?*', (route) =>
     route.fulfill({ json: { items: [], total: 0, page: 1, pageSize: 24 } }),
