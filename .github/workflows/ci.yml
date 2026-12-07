@@ -1,5 +1,8 @@
 name: Frontend checks
-on: [push, pull_request]
+on:
+  push:
+    branches: ["**"]
+  pull_request:
 permissions:
   contents: read
 concurrency:
@@ -28,3 +31,13 @@ jobs:
           name: frontend-playwright
           path: playwright-report/
           retention-days: 7
+  mark-release:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Mark the tested commit
+        run: git push origin "$GITHUB_SHA:refs/tags/deploy-$GITHUB_SHA"
