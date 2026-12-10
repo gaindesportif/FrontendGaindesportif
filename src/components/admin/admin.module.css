@@ -329,6 +329,67 @@
     font-size: 16px;
     font-weight: 800;
   }
+  .accountStatus {
+    border-radius: 999px;
+    padding: 4px 12px;
+    background: #fff1cf;
+    color: #68430d;
+    font-weight: 750;
+  }
+  .accountStatus[data-active='true'] {
+    background: #e6f1e8;
+    color: #174833;
+  }
+  .accountIdentity,
+  .accountNameForm {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .accountIdentity {
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 12px;
+    border: 1px solid #d1ded2;
+    border-radius: 8px;
+    background: #f4f7f2;
+  }
+  .accountIdentity > div {
+    min-width: 0;
+  }
+  .accountIdentity code {
+    font-size: 14px;
+    font-weight: 750;
+    user-select: all;
+  }
+  .accountNameForm {
+    align-items: flex-end;
+  }
+  .accountNameForm .field {
+    flex: 1 1 15rem;
+  }
+  .accountResetFields {
+    display: grid;
+    gap: 12px;
+    margin-top: 16px;
+  }
+  .accountActions {
+    border-top: 1px solid var(--line);
+    padding-top: 14px;
+  }
+  dialog.accountDialog {
+    inset: 0;
+    margin: auto;
+    width: min(31rem, calc(100vw - 24px));
+    border: 1px solid var(--line);
+    border-radius: 16px;
+  }
+  .accountDialog .actions {
+    margin-top: 18px;
+  }
+  .accountDialog .hint {
+    margin-bottom: 8px;
+  }
   .checkbox {
     display: flex;
     align-items: center;
@@ -418,6 +479,183 @@
   @media (max-width: 650px) {
     .previewGrid {
       grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}
+
+@layer components {
+  .adminHeading {
+    font:
+      600 clamp(1.65rem, 3vw, 2.65rem)/1.1 var(--font-title),
+      sans-serif;
+    margin-top: 0.3rem;
+  }
+  .adminAlerts {
+    position: relative;
+  }
+  .adminAlerts p {
+    font-size: 0.8rem;
+    max-width: 20rem;
+    margin-top: 0.3rem;
+  }
+  .optionCheck {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.7rem;
+    border-radius: 0.55rem;
+    border: 1px solid var(--line);
+  }
+  .orderWorkspace {
+    display: grid;
+    gap: 1rem;
+  }
+  .ordersHeader,
+  .orderHead,
+  .orderActions,
+  .orderPagination {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.8rem;
+  }
+  .ordersHeader {
+    margin-block: 0.25rem 0.55rem;
+  }
+  .ordersHeader p {
+    color: #4b5b50;
+    max-width: 60ch;
+  }
+  .orderHead h2 {
+    font:
+      580 clamp(1.45rem, 2.8vw, 2.25rem)/1.12 var(--font-title),
+      sans-serif;
+    margin-top: 0.2rem;
+  }
+  .orderHead time {
+    color: #4b5b50;
+    font-size: 0.82rem;
+  }
+  .orderCard {
+    padding: clamp(1rem, 2.5vw, 1.8rem);
+    border-radius: 1.2rem;
+    border: 1px solid #d7ded4;
+    background: #fffdf8;
+    box-shadow: 0 5px 20px #173d2b07;
+  }
+  .orderBadge {
+    padding: 0.35rem 0.7rem;
+    border-radius: 99px;
+    font-weight: 650;
+    background: #eee9d7;
+    color: #624b15;
+  }
+  .orderBadge[data-status='delivered'],
+  .orderBadge[data-status='received'] {
+    background: #e1eee3;
+    color: #17523b;
+  }
+  .orderBadge[data-status='cancelled'] {
+    background: #feece9;
+    color: #8a3025;
+  }
+  .orderColumns {
+    display: grid;
+    grid-template-columns: 1.05fr 1fr;
+    gap: 0.7rem;
+    margin-top: 1rem;
+  }
+  .orderColumns section {
+    padding: 0.9rem;
+    border-radius: 0.65rem;
+    background: #f0f2eb;
+  }
+  .orderProduct {
+    display: flex;
+    gap: 0.85rem;
+    align-items: center;
+  }
+  .orderPhoto {
+    position: relative;
+    flex: 0 0 clamp(64px, 10vw, 112px);
+    aspect-ratio: 1;
+    border-radius: 0.5rem;
+    background: #e3e9df;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+  }
+  .orderPhoto img {
+    object-fit: contain;
+  }
+  .orderColumns h3 {
+    font-weight: 750;
+    color: #355744;
+    margin-bottom: 0.3rem;
+  }
+  .orderContact p,
+  .orderProduct p {
+    margin: 0.18rem 0;
+  }
+  .orderLocation,
+  .orderLinks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    align-items: center;
+  }
+  .orderLinks {
+    margin-top: 0.55rem;
+  }
+  .orderLinks a {
+    padding: 0.35rem 0.6rem;
+  }
+  .orderActions {
+    border-top: 1px solid var(--line);
+    padding-top: 0.85rem;
+    margin-top: 0.75rem;
+  }
+  .orderActions .button,
+  .orderActions .secondary,
+  .orderActions .danger {
+    min-height: 44px;
+  }
+  .orderReference {
+    font-size: 0.78rem;
+    color: #4b5b50;
+    margin-top: 0.65rem;
+  }
+  .orderEmpty {
+    border: 1px dashed var(--line);
+    padding: 2.2rem;
+    border-radius: 0.8rem;
+    display: grid;
+    gap: 0.6rem;
+    justify-items: center;
+  }
+  .orderFlocking {
+    margin-top: 0.7rem;
+  }
+  .orderFlocking summary {
+    cursor: pointer;
+    font-weight: 700;
+    margin-bottom: 0.7rem;
+  }
+  .supplierText {
+    width: 100%;
+    border: 1px solid var(--line);
+    background: #f2f4ec;
+    padding: 0.75rem;
+    border-radius: 0.55rem;
+  }
+  @media (max-width: 600px) {
+    .orderColumns {
+      grid-template-columns: 1fr;
+    }
+    .orderActions,
+    .orderActions .actions {
+      justify-content: flex-start;
     }
   }
 }

@@ -1,8 +1,11 @@
 'use client';
 import Link from 'next/link';
+import { OrderContactFields } from './order-contact-fields';
+import { OrderProgress } from './order-progress';
+import { flockingInks, readContact } from '@/lib/boutique-order';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { ArrowRight, Heart, History, LogOut, MessageCircle, Trash2 } from 'lucide-react';
+import { ArrowRight, Heart, History, LogOut, MessageCircle, RefreshCw, Trash2 } from 'lucide-react';
 import { CatalogueImage } from '@/components/catalogue/catalogue-image';
 import { formatXof, type PublicProduct } from '@/lib/catalogue';
 import {
@@ -101,7 +104,7 @@ function Empty({ kind }: { kind: 'wishlist' | 'history' | 'requests' }) {
           ? 'Touchez le cœur d’un produit pour le retrouver ici sur tous vos appareils.'
           : kind === 'history'
             ? 'Les produits que vous consultez apparaîtront ici, si votre historique est activé.'
-            : 'Les demandes que vous préparez depuis une fiche produit seront conservées ici. Leur envoi et leur confirmation restent dans WhatsApp.'}
+            : 'Retrouvez ici les demandes préparées depuis la boutique et suivez leurs étapes après confirmation par notre équipe.'}
       </p>
       <Link className={styles.primary} href="/boutique">
         Découvrir la boutique <ArrowRight size={17} aria-hidden="true" />
@@ -208,7 +211,11 @@ function BrowsingHistory({ userId }: { userId: string }) {
           <p className={styles.description}>Retrouvez vos dernières fiches produit consultées.</p>
         </div>
         {data && data.items.length > 0 && (
-          <button className={`${styles.secondary} button-fill`} disabled={pending} onClick={() => void mutate()}>
+          <button
+            className={`${styles.secondary} button-fill`}
+            disabled={pending}
+            onClick={() => void mutate()}
+          >
             <Trash2 size={16} aria-hidden="true" />
             Effacer mon historique
           </button>
@@ -276,19 +283,25 @@ function WhatsappRequests({ userId }: { userId: string }) {
     <section aria-labelledby="requests-title">
       <div className={styles.row}>
         <h2 className={styles.formTitle} id="requests-title">
-          Mes demandes WhatsApp
+          Mes commandes
         </h2>
-        {data && data.items.length > 0 && (
-          <button className={`${styles.secondary} button-fill`} disabled={pending} onClick={() => void clear()}>
+        <button className={`${styles.secondary} button-fill`} type="button" onClick={reload}>
+          <RefreshCw size={16} aria-hidden="true" /> Actualiser le suivi
+        </button>
+        {data?.items.some((item) => !item.orderDetails) && (
+          <button
+            className={`${styles.secondary} button-fill`}
+            disabled={pending}
+            onClick={() => void clear()}
+          >
             <Trash2 size={16} aria-hidden="true" />
-            Effacer mes demandes
+            Effacer l’ancien historique
           </button>
         )}
       </div>
       <p className={styles.notice}>
-        Cet historique conserve vos demandes préparées à l’ouverture de WhatsApp. Il ne confirme ni
-        l’envoi du message, ni une commande, ni un paiement. Les statuts de réception, d’expédition
-        et de livraison sont renseignés par notre équipe après vérification.
+        Envoyez votre message dans WhatsApp. Dès que notre équipe confirme la commande, retrouvez
+        ici les étapes jusqu’à la livraison ou au retrait.
       </p>
       {actionError && (
         <p className={styles.error} role="alert">
@@ -320,11 +333,37 @@ function WhatsappRequests({ userId }: { userId: string }) {
                 {item.size ? ` · Taille : ${item.size}` : ''}
                 {item.color ? ` · Couleur : ${item.color}` : ''}
               </p>
-              <p>
-                <strong>{requestStatusLabels[item.processingStatus ?? 'prepared']}</strong>
-                {item.statusUpdatedAt &&
-                  ` · ${new Date(item.statusUpdatedAt).toLocaleDateString('fr-SN')}`}
-              </p>
+              {item.orderDetails ? (
+                <>
+                  <p className={styles.description}>
+                    {item.orderDetails.fulfillment === 'delivery'
+                      ? `Livraison · ${item.orderDetails.contact.locality}, ${item.orderDetails.contact.region}`
+                      : 'Retrait'}
+                    {item.orderDetails.edition
+                      ? ` · ${item.orderDetails.edition === 'player' ? 'Player' : 'Fan'}`
+                      : ''}
+                    {item.orderDetails.age ? ` · ${item.orderDetails.age} ans` : ''}
+                  </p>
+                  {item.orderDetails.flocking && (
+                    <p>
+                      Flocage · {item.orderDetails.flocking.name} · N°{' '}
+                      {item.orderDetails.flocking.number}
+                      {item.orderDetails.flocking.inkColor &&
+                        ` · ${flockingInks[item.orderDetails.flocking.inkColor].label}`}
+                    </p>
+                  )}
+                  <OrderProgress
+                    status={item.processingStatus}
+                    fulfillment={item.orderDetails.fulfillment}
+                  />
+                </>
+              ) : (
+                <p>
+                  <strong>{requestStatusLabels[item.processingStatus ?? 'prepared']}</strong>
+                  {item.statusUpdatedAt &&
+                    ` · ${new Date(item.statusUpdatedAt).toLocaleDateString('fr-SN')}`}
+                </p>
+              )}
               <p className={styles.description}>
                 Prix unitaire affiché lors de la demande : {formatXof(item.priceXof)}
               </p>
@@ -379,7 +418,11 @@ function EmailVerification({ user }: { user: CustomerUser }) {
   ) : (
     <div className={styles.notice}>
       <p>Confirmez votre adresse e-mail pour recevoir les nouvelles de vos demandes.</p>
-      <button className={`${styles.secondary} button-fill`} onClick={() => void resend()} disabled={pending}>
+      <button
+        className={`${styles.secondary} button-fill`}
+        onClick={() => void resend()}
+        disabled={pending}
+      >
         {pending ? 'Envoi…' : 'Recevoir le lien de confirmation'}
       </button>
       {message && <p role="status">{message}</p>}
@@ -412,10 +455,13 @@ function Profile({ user }: { user: CustomerUser }) {
       if (action === 'profile') {
         await customerFetch('profile', {
           method: 'PATCH',
-          body: JSON.stringify({ displayName: String(fields.get('displayName') || '').trim() }),
+          body: JSON.stringify({
+            displayName: String(fields.get('displayName') || '').trim(),
+            ...readContact(fields),
+          }),
         });
         await refresh();
-        setSuccess('Votre nom a été mis à jour.');
+        setSuccess('Vos coordonnées ont été mises à jour.');
       } else {
         await customerFetch(action === 'password' ? 'auth/password' : 'profile', {
           method: action === 'password' ? 'POST' : 'DELETE',
@@ -480,8 +526,9 @@ function Profile({ user }: { user: CustomerUser }) {
               defaultValue={user.displayName}
             />
           </div>
+          <OrderContactFields prefix="account" user={user} />
           <button className={styles.primary} disabled={Boolean(pending)}>
-            {pending === 'profile' ? 'Enregistrement…' : 'Enregistrer mon nom'}
+            {pending === 'profile' ? 'Enregistrement…' : 'Enregistrer mes coordonnées'}
           </button>
         </form>
       </section>
@@ -555,13 +602,15 @@ function Profile({ user }: { user: CustomerUser }) {
 const tabs = [
   { id: 'favorites', label: 'Mes favoris' },
   { id: 'history', label: 'Mon historique' },
-  { id: 'requests', label: 'Mes demandes WhatsApp' },
+  { id: 'requests', label: 'Mes commandes' },
   { id: 'profile', label: 'Mon profil' },
 ] as const;
-export function AccountDashboard() {
+export function AccountDashboard({ initialTab = 'favorites' }: { initialTab?: string }) {
   const router = useRouter();
   const { user, status, error, refresh, logout } = useCustomer();
-  const [tab, setTab] = useState<(typeof tabs)[number]['id']>('favorites');
+  const [tab, setTab] = useState<(typeof tabs)[number]['id']>(
+    tabs.find((item) => item.id === initialTab)?.id ?? 'favorites',
+  );
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState('');
   async function signOut() {

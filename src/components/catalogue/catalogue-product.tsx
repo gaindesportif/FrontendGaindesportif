@@ -1,40 +1,94 @@
 'use client';
 
 import Link from 'next/link';
-import { useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, MessageCircle, Minus, Plus } from 'lucide-react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  Check,
+  MessageCircle,
+  Minus,
+  Plus,
+  Shirt,
+  Type,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import {
   catalogueCategoryLabel,
   formatXof,
-  productWhatsappUrl,
   publicProductSchema,
   type PublicProduct,
 } from '@/lib/catalogue';
 import { useCatalogueResource } from './use-catalogue-resource';
 import { CatalogueState } from './catalogue-state';
-import { type Flocking } from '@/lib/jersey-flocking';
-import { JerseyFlocking } from './jersey-flocking';
-import { getExactJerseyPreview } from './jersey-preview-assets';
+import { validFlockingName, validFlockingNumber } from '@/lib/jersey-flocking';
+import { contactDetails } from '@/lib/contact';
+import {
+  defaultFlocking,
+  flockingInkColors,
+  flockingInks,
+  usesLightFlocking,
+  type OrderFlocking,
+} from '@/lib/boutique-order';
+import { FlockingPhoto } from './flocking-photo';
+import { ProductReviews } from './product-reviews';
 import { CatalogueImage } from './catalogue-image';
 import styles from './catalogue.module.css';
 import { SaveProductButton } from './save-product-button';
 import { CustomerProductActivity } from './customer-product-activity';
+import { Dialog } from '@/components/dialog';
 import { useCustomer } from '@/components/account/customer-provider';
-import { customerFetch } from '@/lib/customer-client';
+import { customerError, customerFetch } from '@/lib/customer-client';
 
 function ProductGallery({ product }: { product: PublicProduct }) {
-  const media = [...product.media].sort((a, b) => a.position - b.position);
+  const media = [...product.media].sort((a, b) => {
+    const order = (view: typeof a.view) => (view === 'front' ? 0 : view === 'back' ? 1 : 2);
+    return order(a.view) - order(b.view) || a.position - b.position;
+  });
   const [selectedId, setSelectedId] = useState(media[0].id);
+  const [zoom, setZoom] = useState(false);
   const selected = media.find((item) => item.id === selectedId) || media[0];
   return (
     <div className={styles.gallery} role="group" aria-label="Galerie du produit">
-      <div className={styles.mainMedia}>
+      <div
+        className={styles.mainMedia}
+        data-zoom={zoom}
+        onPointerMove={(event) => {
+          if (event.pointerType !== 'mouse') return;
+          const rect = event.currentTarget.getBoundingClientRect();
+          event.currentTarget.style.setProperty(
+            '--zoom-x',
+            `${((event.clientX - rect.left) / rect.width) * 100}%`,
+          );
+          event.currentTarget.style.setProperty(
+            '--zoom-y',
+            `${((event.clientY - rect.top) / rect.height) * 100}%`,
+          );
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') setZoom(false);
+        }}
+      >
         <CatalogueImage
           key={selected.id}
           media={{ ...selected, alt: selected.alt || product.name }}
           sizes="(max-width:650px) 90vw,50vw"
           priority
         />
+        <button
+          type="button"
+          className={styles.zoomButton}
+          aria-label={zoom ? 'Réduire le zoom' : 'Agrandir la photo'}
+          aria-pressed={zoom}
+          onClick={(event) => {
+            event.currentTarget.parentElement?.style.removeProperty('--zoom-x');
+            event.currentTarget.parentElement?.style.removeProperty('--zoom-y');
+            setZoom(!zoom);
+          }}
+        >
+          {zoom ? <ZoomOut size={21} /> : <ZoomIn size={21} />}
+        </button>
       </div>
       {media.length > 1 && (
         <div className={styles.thumbnails} role="group" aria-label="Choisir une photo">
@@ -44,10 +98,20 @@ function ProductGallery({ product }: { product: PublicProduct }) {
               key={item.id}
               className={styles.thumbnail}
               aria-pressed={item.id === selected.id}
-              aria-label={`Voir la photo ${index + 1}${item.alt ? ` : ${item.alt}` : ''}`}
-              onClick={() => setSelectedId(item.id)}
+              aria-label={
+                item.view === 'front'
+                  ? 'Voir le recto'
+                  : item.view === 'back'
+                    ? 'Voir le verso'
+                    : `Voir la photo ${index + 1}${item.alt ? ` : ${item.alt}` : ''}`
+              }
+              onClick={() => {
+                setZoom(false);
+                setSelectedId(item.id);
+              }}
             >
               <CatalogueImage media={{ ...item, alt: '' }} sizes="74px" />
+              {item.view && <span>{item.view === 'front' ? 'Recto' : 'Verso'}</span>}
             </button>
           ))}
         </div>
@@ -60,202 +124,519 @@ function ProductGallery({ product }: { product: PublicProduct }) {
   );
 }
 
+const childSizes = Array.from({ length: 11 }, (_, index) => String(index + 2));
+const standardSizes = new Map(
+  ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', '3XL', 'XXXL', '4XL', '5XL'].map(
+    (size, index) => [size, index],
+  ),
+);
+
+function sizeRank(size: string) {
+  return standardSizes.get(size.toUpperCase()) ?? standardSizes.size;
+}
+
+function SizeChoices({
+  child,
+  options,
+  value,
+  onChange,
+}: {
+  child?: boolean;
+  options: string[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <fieldset className={styles.sizes}>
+      <legend>{child ? 'Taille enfant' : 'Taille'}</legend>
+      <div className={styles.sizeOptions}>
+        {options.map((option) => (
+          <label key={option} className={styles.sizeOption}>
+            <input
+              type="radio"
+              name={child ? 'product-age' : 'product-size'}
+              value={option}
+              checked={value === option}
+              onChange={() => onChange(option)}
+              required
+            />
+            {child ? option + ' ans' : option}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 function ProductRequest({ product }: { product: PublicProduct }) {
   const { user, status } = useCustomer();
   const identity = useRef(user?.id);
   useLayoutEffect(() => {
     identity.current = user?.id;
   }, [user?.id]);
-  const [historyNotice, setHistoryNotice] = useState('');
   const [size, setSize] = useState('');
-  const [color, setColor] = useState('');
+  const [color, setColor] = useState(product.colors.length === 1 ? product.colors[0] : '');
   const [quantity, setQuantity] = useState('1');
+  const [kid, setKid] = useState(false);
+  const [age, setAge] = useState('');
+  const [edition, setEdition] = useState<'fan' | 'player'>('fan');
+  const [fulfillment, setFulfillment] = useState<'pickup' | 'delivery'>('pickup');
   const [withFlocking, setWithFlocking] = useState(false);
-  const [flocking, setFlocking] = useState<Flocking>({ name: '', number: '' });
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [flocking, setFlocking] = useState<OrderFlocking>(defaultFlocking);
+  const [pending, setPending] = useState(false);
+  const submitting = useRef(false);
+  const attempt = useRef<{ payload: string; key: string; accountId: string } | null>(null);
+  const [error, setError] = useState('');
+  const [prepared, setPrepared] = useState<{
+    url: string;
+    id: string;
+    payload: string;
+    accountId: string;
+  } | null>(null);
   const isJersey = product.category === 'maillots';
-  const flockingPrice = isJersey ? product.flockingPriceXof : null;
+  const adultSizes = isJersey
+    ? product.sizes.toSorted((left, right) => sizeRank(left) - sizeRank(right))
+    : product.sizes;
+  const back = product.media.find((item) => item.view === 'back');
+  const flockingPrice = isJersey && back ? product.flockingPriceXof : null;
   const includeFlocking = Boolean(flockingPrice && withFlocking);
-  const unitPrice = product.priceXof + (includeFlocking ? flockingPrice! : 0);
-  const previewColor = color || (product.colors.length === 1 ? product.colors[0] : '');
-  const [origin] = useState(() => (typeof window === 'undefined' ? '' : window.location.origin));
+  const lightFlocking = usesLightFlocking(product.previewColor || color);
+  const inkColor = flocking.inkColor ?? (lightFlocking ? 'blanc' : 'vert');
+  const unitPrice =
+    (edition === 'player' && product.playerPriceXof ? product.playerPriceXof : product.priceXof) +
+    (includeFlocking ? flockingPrice! : 0);
+  const completeContact = Boolean(user?.phone && user.region && user.locality);
   const maximum = Math.min(99, product.stockQuantity);
   const amount = Number(quantity);
   const validQuantity = Number.isInteger(amount) && amount >= 1 && amount <= maximum;
-  // L'URL publique courante est obtenue après hydratation ; aucun secret de configuration exposé.
-  const whatsapp = origin
-    ? productWhatsappUrl(
-        product,
-        {
-          quantity: amount,
-          size,
-          color,
-          flocking: isJersey ? (includeFlocking ? flocking : null) : undefined,
-        },
-        origin,
-      )
-    : null;
-  function rememberWhatsapp() {
-    if (status !== 'authenticated' || !user || !whatsapp) return;
+  const missingOptions =
+    (kid ? !age : product.sizes.length > 0 && !size) || (product.colors.length > 0 && !color);
+  const validFlocking =
+    !includeFlocking || (validFlockingName(flocking.name) && validFlockingNumber(flocking.number));
+  const payload = {
+    productId: product.id,
+    quantity: amount,
+    ...(kid ? { age: Number(age) } : size ? { size } : {}),
+    ...(color ? { color } : {}),
+    ...(isJersey ? { edition } : {}),
+    ...(includeFlocking
+      ? { withFlocking: true, flocking: { ...flocking, name: flocking.name.trim(), inkColor } }
+      : {}),
+    fulfillment,
+  };
+  const serialized = JSON.stringify(payload);
+  const currentOrder =
+    prepared?.payload === serialized && prepared.accountId === user?.id ? prepared : null;
+
+  async function prepare(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (
+      submitting.current ||
+      !user ||
+      !completeContact ||
+      !validQuantity ||
+      missingOptions ||
+      !validFlocking
+    )
+      return;
     const accountId = user.id;
-    setHistoryNotice('');
-    // L’ancre ouvre WhatsApp normalement ; cette écriture ne prétend pas envoyer le message.
-    void customerFetch('requests', {
-      method: 'POST',
-      body: JSON.stringify({
-        productId: product.id,
-        quantity: amount,
-        ...(size ? { size } : {}),
-        ...(color ? { color } : {}),
-        ...(includeFlocking ? { withFlocking: true } : {}),
-        requestKey: crypto.randomUUID(),
-      }),
-    })
-      .then(() => {
-        if (identity.current === accountId)
-          setHistoryNotice(
-            'Demande préparée ajoutée à votre historique. L’envoi reste à effectuer dans WhatsApp.',
-          );
-      })
-      .catch(() => {
-        if (identity.current === accountId)
-          setHistoryNotice(
-            'WhatsApp reste accessible, mais l’ajout à votre historique n’a pas pu être confirmé.',
-          );
-      });
+    submitting.current = true;
+    setPending(true);
+    setError('');
+    const tab = window.open('about:blank', '_blank');
+    if (tab) tab.opener = null;
+    try {
+      if (attempt.current?.payload !== serialized || attempt.current.accountId !== accountId)
+        attempt.current = { payload: serialized, key: crypto.randomUUID(), accountId };
+      const result = await customerFetch<{ id: string; unitPriceXof: number }>(
+        'requests/checkout',
+        {
+          method: 'POST',
+          body: JSON.stringify({ ...payload, requestKey: attempt.current.key }),
+        },
+      );
+      if (identity.current !== accountId) {
+        tab?.close();
+        return;
+      }
+      const whatsapp = new URL(contactDetails.whatsapp);
+      const photo = product.media.find((item) => item.view === 'front') ?? product.media[0];
+      whatsapp.searchParams.set(
+        'text',
+        [
+          'Bonjour Gaindé Sportif, je souhaite commander cet article.',
+          `Référence de la demande : ${result.id}`,
+          `Produit : ${product.name}`,
+          `Quantité : ${amount}`,
+          ...(isJersey ? [`Version : ${edition === 'player' ? 'Player' : 'Fan'}`] : []),
+          ...(kid ? [`Taille enfant : ${age} ans`] : size ? [`Taille : ${size}`] : []),
+          ...(color ? [`Couleur : ${color}`] : []),
+          ...(includeFlocking
+            ? [
+                `Flocage : ${flocking.name.trim()} · N° ${flocking.number}`,
+                `Couleur du flocage : ${flockingInks[inkColor].label}`,
+              ]
+            : []),
+          fulfillment === 'delivery' ? `Livraison à ${user.locality}, ${user.region}` : 'Retrait',
+          `Sous-total produits : ${formatXof(result.unitPriceXof * amount)}`,
+          `Photo : ${photo.url}`,
+        ].join('\n'),
+      );
+      setPrepared({ id: result.id, url: whatsapp.href, payload: serialized, accountId });
+      if (tab && !tab.closed) tab.location.replace(whatsapp.href);
+      else window.location.assign(whatsapp.href);
+    } catch (error) {
+      tab?.close();
+      if (identity.current === accountId) setError(customerError(error));
+    } finally {
+      submitting.current = false;
+      setPending(false);
+    }
   }
-  if (product.stockQuantity === 0 || product.availability === 'unavailable')
+
+  if (!maximum || product.availability === 'unavailable')
     return (
       <div className={styles.order}>
-        <p>
-          <strong>Rupture de stock.</strong>
-        </p>
+        <strong>{maximum ? 'Article indisponible' : 'Rupture de stock'}</strong>
         <p>Ce produit ne peut pas faire l’objet d’une demande de commande pour le moment.</p>
         <Link href="/boutique" className={styles.textLink}>
           Découvrir les autres produits
         </Link>
       </div>
     );
-  const missingOptions =
-    (product.sizes.length > 0 && !size) || (product.colors.length > 0 && !color);
+
   return (
-    <div className={styles.options}>
-      {product.sizes.length > 0 && (
-        <div className={styles.field}>
-          <label htmlFor="product-size">Taille souhaitée</label>
-          <select id="product-size" value={size} onChange={(event) => setSize(event.target.value)}>
-            <option value="">Choisir une taille</option>
-            {product.sizes.map((value) => (
-              <option key={value} value={value}>
-                {value}
-              </option>
-            ))}
-          </select>
+    <>
+      <form className={styles.options} onSubmit={prepare} aria-busy={pending}>
+        <div className={styles.selectionGrid}>
+          {isJersey && product.kidsEnabled && (
+            <div className={styles.field}>
+              <label htmlFor="product-fit">Coupe</label>
+              <select
+                id="product-fit"
+                value={kid ? 'kid' : 'adult'}
+                onChange={(event) => setKid(event.target.value === 'kid')}
+              >
+                <option value="adult">Adulte</option>
+                <option value="kid">Enfant</option>
+              </select>
+            </div>
+          )}
+          {kid ? (
+            <SizeChoices child options={childSizes} value={age} onChange={setAge} />
+          ) : (
+            adultSizes.length > 0 && (
+              <SizeChoices options={adultSizes} value={size} onChange={setSize} />
+            )
+          )}
+          {product.colors.length > 0 && (
+            <div className={styles.field}>
+              <label htmlFor="product-color">Couleur</label>
+              <select
+                id="product-color"
+                required
+                value={color}
+                onChange={(event) => setColor(event.target.value)}
+              >
+                <option value="">Choisir une couleur</option>
+                {product.colors.map((value) => (
+                  <option key={value}>{value}</option>
+                ))}
+              </select>
+            </div>
+          )}
+          {isJersey && !!product.playerPriceXof && (
+            <div className={styles.field}>
+              <label htmlFor="product-edition">Version du maillot</label>
+              <select
+                id="product-edition"
+                value={edition}
+                onChange={(event) => setEdition(event.target.value === 'player' ? 'player' : 'fan')}
+              >
+                <option value="fan">Fan · {formatXof(product.priceXof)}</option>
+                <option value="player">Player · {formatXof(product.playerPriceXof)}</option>
+              </select>
+            </div>
+          )}
         </div>
-      )}
-      {product.colors.length > 0 && (
-        <div className={styles.field}>
-          <label htmlFor="product-color">Couleur souhaitée</label>
-          <select
-            id="product-color"
-            value={color}
-            onChange={(event) => setColor(event.target.value)}
-          >
-            <option value="">Choisir une couleur</option>
-            {product.colors.map((value) => (
-              <option key={value} value={value}>
-                {value}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-      {!!flockingPrice && (
-        <JerseyFlocking
-          priceXof={flockingPrice}
-          enabled={withFlocking}
-          flocking={flocking}
-          exactPreview={getExactJerseyPreview(product.id, previewColor)}
-          productColor={previewColor}
-          fallbackColor={product.previewColor}
-          selectProductColor={product.colors.length > 1 && !color}
-          onToggle={setWithFlocking}
-          onChange={setFlocking}
-        />
-      )}
-      <div className={styles.quantity}>
-        <label htmlFor="product-quantity">Quantité souhaitée</label>
-        <div className={styles.quantityControl}>
-          <button
-            type="button"
-            aria-label="Diminuer la quantité"
-            disabled={!validQuantity || amount <= 1}
-            onClick={() => setQuantity(String(amount - 1))}
-          >
-            <Minus size={16} aria-hidden="true" />
-          </button>
-          <input
-            id="product-quantity"
-            type="number"
-            min="1"
-            max={maximum}
-            step="1"
-            inputMode="numeric"
-            value={quantity}
-            onChange={(event) => setQuantity(event.target.value)}
-            aria-invalid={!validQuantity}
-            aria-describedby={!validQuantity ? 'quantity-error' : undefined}
-          />
-          <button
-            type="button"
-            aria-label="Augmenter la quantité"
-            disabled={!validQuantity || amount >= maximum}
-            onClick={() => setQuantity(String(amount + 1))}
-          >
-            <Plus size={16} aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-      <div className={styles.order}>
-        {!validQuantity && (
-          <p className={styles.hint} id="quantity-error" role="status">
-            Choisissez une quantité entière de 1 à {maximum}.
+        {back && !!flockingPrice && (
+          <fieldset className={styles.flocking}>
+            <legend>Personnalisation</legend>
+            <div className={styles.flockingOptions}>
+              {[
+                {
+                  label: 'Sans flocage',
+                  detail: 'Sans supplément',
+                  Icon: Shirt,
+                  personalized: false,
+                },
+                {
+                  label: 'Avec flocage',
+                  detail: '+' + formatXof(flockingPrice),
+                  Icon: Type,
+                  personalized: true,
+                },
+              ].map(({ label, detail, Icon, personalized }) => (
+                <label key={label} className={styles.flockingOption}>
+                  <input
+                    type="radio"
+                    name="flocking-choice"
+                    checked={withFlocking === personalized}
+                    onChange={() => {
+                      setWithFlocking(personalized);
+                      if (personalized) setEditorOpen(true);
+                    }}
+                  />
+                  <span className={styles.flockingOptionTop}>
+                    <Icon className={styles.flockingOptionIcon} size={19} aria-hidden="true" />
+                    <span className={styles.flockingOptionCheck} aria-hidden="true">
+                      <Check size={13} strokeWidth={2.8} />
+                    </span>
+                  </span>
+                  <strong>{label}</strong>
+                  <span className={styles.flockingOptionDetail}>{detail}</span>
+                </label>
+              ))}
+            </div>
+            {includeFlocking && (
+              <button
+                type="button"
+                className={styles.editFlocking}
+                aria-haspopup="dialog"
+                onClick={() => setEditorOpen(true)}
+              >
+                <Type size={17} aria-hidden="true" />
+                {validFlocking
+                  ? `Modifier · ${flocking.name.trim()} · N° ${flocking.number}`
+                  : 'Personnaliser le flocage'}
+              </button>
+            )}
+          </fieldset>
+        )}
+        {isJersey && !!product.flockingPriceXof && !back && (
+          <p className={styles.hint}>
+            La personnalisation en ligne sera disponible avec la photo du verso.
           </p>
         )}
-        {missingOptions && (
+        <div className={styles.selectionGrid}>
+          <div className={styles.quantity}>
+            <label htmlFor="product-quantity">Quantité</label>
+            <div className={styles.quantityControl}>
+              <button
+                type="button"
+                aria-label="Diminuer la quantité"
+                disabled={!validQuantity || amount <= 1}
+                onClick={() => setQuantity(String(amount - 1))}
+              >
+                <Minus size={16} />
+              </button>
+              <input
+                id="product-quantity"
+                type="number"
+                required
+                min={1}
+                max={maximum}
+                step={1}
+                inputMode="numeric"
+                value={quantity}
+                onChange={(event) => setQuantity(event.target.value)}
+              />
+              <button
+                type="button"
+                aria-label="Augmenter la quantité"
+                disabled={!validQuantity || amount >= maximum}
+                onClick={() => setQuantity(String(amount + 1))}
+              >
+                <Plus size={16} />
+              </button>
+            </div>
+          </div>
+          <div className={styles.field}>
+            <label htmlFor="product-fulfillment">Remise de la commande</label>
+            <select
+              id="product-fulfillment"
+              value={fulfillment}
+              onChange={(event) =>
+                setFulfillment(event.target.value === 'delivery' ? 'delivery' : 'pickup')
+              }
+            >
+              <option value="pickup">Retrait</option>
+              <option value="delivery">Livraison</option>
+            </select>
+          </div>
+        </div>
+        <div className={styles.order}>
+          {!validQuantity && (
+            <p className={styles.orderError} role="status">
+              Choisissez une quantité entière de 1 à {maximum}.
+            </p>
+          )}
           <p>
-            Choisissez {product.sizes.length > 0 && !size ? 'votre taille' : ''}
-            {product.sizes.length > 0 && !size && product.colors.length > 0 && !color ? ' et ' : ''}
-            {product.colors.length > 0 && !color ? 'votre couleur' : ''} pour préparer la demande.
+            Sous-total produits{' '}
+            <strong aria-live="polite">
+              {validQuantity ? formatXof(unitPrice * amount) : '—'}
+            </strong>
           </p>
-        )}
-        {validQuantity && (
+          {status === 'loading' ? (
+            <p role="status">Vérification de votre session…</p>
+          ) : !user ? (
+            <Link
+              className="button button-dark"
+              href={`/compte/connexion?next=${encodeURIComponent('/boutique/' + product.slug)}`}
+            >
+              Se connecter pour commander
+            </Link>
+          ) : !completeContact ? (
+            <Link className="button button-dark" href="/compte?onglet=profile">
+              Compléter mes coordonnées
+            </Link>
+          ) : currentOrder ? (
+            <>
+              <p role="status">Demande enregistrée. L’équipe Gaindé Sportif peut la consulter.</p>
+              <a
+                className="button button-dark"
+                href={currentOrder.url}
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                Ouvrir WhatsApp <MessageCircle size={20} />
+              </a>
+              <Link className={styles.textLink} href="/compte?onglet=requests">
+                Suivre la demande
+              </Link>
+            </>
+          ) : (
+            <button
+              data-testid="product-whatsapp"
+              type="submit"
+              className="button button-dark"
+              disabled={pending || !validQuantity || missingOptions || !validFlocking}
+            >
+              {pending ? 'Préparation…' : 'Commander sur WhatsApp'}{' '}
+              <MessageCircle size={20} aria-hidden="true" />
+            </button>
+          )}
+          {error && (
+            <p role="alert" className={styles.orderError}>
+              {error}
+            </p>
+          )}
           <p>
-            Sous-total produits : <strong>{formatXof(unitPrice * amount)}</strong>
+            Envoyez le message dans WhatsApp. Notre équipe confirme ensuite la commande et les
+            modalités {fulfillment === 'delivery' ? 'de livraison' : 'de retrait'}.
           </p>
-        )}
-        {whatsapp ? (
-          <a
-            data-testid="product-whatsapp"
-            onClick={rememberWhatsapp}
-            className="button button-dark"
-            href={whatsapp}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Commander sur WhatsApp <MessageCircle size={20} aria-hidden="true" />
-          </a>
-        ) : (
-          <button type="button" className="button button-dark" disabled>
-            Commander sur WhatsApp <MessageCircle size={20} aria-hidden="true" />
-          </button>
-        )}
-        {historyNotice && <p role="status">{historyNotice}</p>}
-        <p>
-          Votre demande s’ouvre dans WhatsApp. L’équipe confirme la disponibilité, le règlement et
-          la livraison ou le retrait avant toute commande.
-        </p>
-      </div>
-    </div>
+        </div>
+      </form>
+      {back && includeFlocking && (
+        <Dialog
+          open={editorOpen}
+          onClose={() => setEditorOpen(false)}
+          title="Personnaliser le flocage"
+          className={styles.flockingDialog}
+        >
+          <div className={styles.flockingStudio}>
+            <div className={styles.editorImage}>
+              <FlockingPhoto
+                key={back.id}
+                url={back.url}
+                value={{ ...flocking, inkColor }}
+                light={lightFlocking}
+                onMove={(layer, position) =>
+                  setFlocking((previous) => ({ ...previous, [layer]: position }))
+                }
+              />
+            </div>
+            <form
+              className={styles.printEditor}
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (validFlocking) setEditorOpen(false);
+              }}
+            >
+              <div className={styles.selectionGrid}>
+                <div className={styles.field}>
+                  <label htmlFor="print-name">Nom à floquer</label>
+                  <input
+                    id="print-name"
+                    required
+                    maxLength={24}
+                    autoComplete="off"
+                    value={flocking.name}
+                    onChange={(event) =>
+                      setFlocking((previous) => ({ ...previous, name: event.target.value }))
+                    }
+                  />
+                </div>
+                <div className={styles.field}>
+                  <label htmlFor="print-number">Numéro</label>
+                  <input
+                    id="print-number"
+                    required
+                    inputMode="numeric"
+                    pattern="[0-9]{1,2}"
+                    maxLength={2}
+                    autoComplete="off"
+                    value={flocking.number}
+                    onChange={(event) =>
+                      setFlocking((previous) => ({
+                        ...previous,
+                        number: event.target.value.replace(/[^0-9]/g, ''),
+                      }))
+                    }
+                  />
+                </div>
+              </div>
+              <fieldset className={styles.printInk}>
+                <legend>Couleur du flocage</legend>
+                <div className={styles.printInkOptions}>
+                  {flockingInkColors.map((value) => (
+                    <label key={value} className={styles.printInkOption}>
+                      <input
+                        type="radio"
+                        name="flocking-ink"
+                        value={value}
+                        checked={inkColor === value}
+                        onChange={() =>
+                          setFlocking((previous) => ({ ...previous, inkColor: value }))
+                        }
+                      />
+                      <span
+                        aria-hidden="true"
+                        style={{ '--swatch': flockingInks[value].fill } as CSSProperties}
+                      />
+                      {flockingInks[value].label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <div className={styles.printTools}>
+                <p id="print-instructions">
+                  Glissez le nom et le numéro séparément sur le dos du maillot. Au clavier,
+                  sélectionnez l’un des deux puis utilisez les flèches.
+                </p>
+                <button
+                  type="button"
+                  className={styles.textLink}
+                  onClick={() =>
+                    setFlocking((previous) => ({
+                      ...previous,
+                      namePosition: defaultFlocking.namePosition,
+                      numberPosition: defaultFlocking.numberPosition,
+                    }))
+                  }
+                >
+                  Recentrer
+                </button>
+              </div>
+              <button type="submit" className="button button-dark" disabled={!validFlocking}>
+                Appliquer le flocage
+              </button>
+            </form>
+          </div>
+        </Dialog>
+      )}
+    </>
   );
 }
 
@@ -265,7 +646,7 @@ export function CatalogueProduct({ slug }: { slug: string }) {
     publicProductSchema.parse,
   );
   return (
-    <section className={styles.page} aria-labelledby="product-title">
+    <section className={`${styles.page} ${styles.productPage}`} aria-labelledby="product-title">
       <Link href="/boutique" className={styles.backLink}>
         <ArrowLeft size={17} aria-hidden="true" /> Retour à la boutique
       </Link>
@@ -311,22 +692,28 @@ export function CatalogueProduct({ slug }: { slug: string }) {
               <h1 id="product-title" className={styles.productTitle}>
                 {resource.data.name}
               </h1>
-              <p className={styles.productPrice}>{formatXof(resource.data.priceXof)}</p>
-              <p className={styles.reference}>Référence : {resource.data.id}</p>
+              <p className={styles.productPrice}>
+                {resource.data.playerPriceXof ? 'Dès ' : ''}
+                {formatXof(resource.data.priceXof)}
+              </p>
+              <a className={styles.textLink} href="#avis">
+                Voir les avis
+              </a>
             </header>
             {resource.data.description && (
               <p className={styles.description}>{resource.data.description}</p>
             )}
-            <p className="small">
-              {resource.data.stockQuantity === 0
-                ? 'Rupture de stock'
-                : `${resource.data.stockQuantity} article${resource.data.stockQuantity > 1 ? 's' : ''} en stock au total`}
-            </p>
-            <SaveProductButton product={resource.data} showLabel />
+            {!!resource.data.stockQuantity && resource.data.availability !== 'unavailable' && (
+              <p className="small">
+                {resource.data.stockQuantity} article{resource.data.stockQuantity > 1 ? 's' : ''} en
+                stock au total
+              </p>
+            )}
             <ProductRequest
               key={`${resource.data.id}-${resource.data.updatedAt}`}
               product={resource.data}
             />
+            <SaveProductButton product={resource.data} showLabel />
             <details className={styles.details}>
               <summary>Comment commander</summary>
               <p>
@@ -335,6 +722,7 @@ export function CatalogueProduct({ slug }: { slug: string }) {
               </p>
             </details>
           </div>
+          <ProductReviews product={resource.data} />
         </div>
       )}
     </section>

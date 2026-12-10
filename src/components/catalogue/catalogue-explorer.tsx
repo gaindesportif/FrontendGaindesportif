@@ -39,20 +39,15 @@ export function CatalogueExplorer({
   }
   const filtered = Boolean(search || category);
   return (
-    <section className={styles.page} aria-labelledby="boutique-title">
+    <section className={`${styles.page} ${styles.storePage}`} aria-labelledby="boutique-title">
       <div className={styles.intro}>
         <div>
           <span className="eyebrow">Gainde Sportif / Boutique</span>
           <h1 className={styles.title} id="boutique-title">
-            Équipez-vous
-            <br />
-            pour le terrain.
+            Équipez-vous pour le terrain.
           </h1>
         </div>
-        <p>
-          Les pièces, les détails, votre choix. Découvrez nos produits et échangez avec notre équipe
-          sur WhatsApp pour commander.
-        </p>
+        <p>Choisissez vos articles et commandez sur WhatsApp.</p>
       </div>
       <div className={styles.categoryTabs} role="group" aria-label="Catégories de la boutique">
         {[{ value: '', label: 'Toutes les catégories' }, ...categories].map((item) => (

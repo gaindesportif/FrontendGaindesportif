@@ -34,11 +34,16 @@ function json(route: Route, data: unknown, status = 200) {
 }
 async function mockAdmin(
   page: Page,
-  options: { authenticated?: boolean; configured?: boolean; role?: 'owner' | 'admin' } = {},
+  options: {
+    authenticated?: boolean;
+    configured?: boolean;
+    category?: string;
+    role?: 'owner' | 'admin';
+  } = {},
 ) {
   let authenticated = options.authenticated ?? true;
   const currentUser = { ...owner, role: options.role ?? 'owner' };
-  let current = structuredClone(product);
+  let current = { ...structuredClone(product), category: options.category ?? product.category };
   let ticketCount = 0;
   const categories = structuredClone(defaultCategories);
   await page.route('**/api/categories', (route) => json(route, { items: categories }));
@@ -254,14 +259,16 @@ test('administration : brouillon, erreur réseau avec champs conservés et Cloud
     page.getByLabel('Sélectionner une ou plusieurs photos', { exact: true }),
   ).toBeDisabled();
   await page.getByRole('button', { name: 'Publier le produit', exact: true }).click();
-  await expect(page.getByRole('main').getByRole('alert')).toContainText('au moins une photo');
+  await expect(page.getByRole('main').getByRole('alert')).toContainText(
+    'désignez un recto et un verso',
+  );
   expect(requests.some((request) => request.method === 'PATCH')).toBe(false);
 });
 
 test('administration : import image direct vers Cloudinary, publication et retrait', async ({
   page,
 }) => {
-  const requests = await mockAdmin(page, { configured: true });
+  const requests = await mockAdmin(page, { configured: true, category: 'equipements' });
   let uploadBody = '';
   await page.route('https://api.cloudinary.com/**', async (route) => {
     uploadBody = route.request().postData() || '';

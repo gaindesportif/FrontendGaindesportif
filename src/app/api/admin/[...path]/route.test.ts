@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { GET, POST, DELETE } from './route';
+import { DELETE, GET, PATCH, POST } from './route';
 
 const session = 'synthetic_session_only_for_unit_testing_0000000000';
 const user = {
@@ -69,6 +69,34 @@ describe('BFF administration', () => {
       ).status,
     ).toBe(403);
     expect(fetch).not.toHaveBeenCalled();
+  });
+  it('protège le renommage et la suppression et relaie leurs seuls chemins autorisés', async () => {
+    vi.stubEnv('BACKEND_URL', 'http://backend:4000');
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true })))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetch);
+    const options = { origin: 'http://localhost:3000', cookie: true };
+    const username = 'auth/username';
+    const account = 'accounts/3ac83764-6192-4e04-b56c-f301fa5f4350';
+    expect(
+      (await PATCH(incoming(username, 'PATCH', { cookie: true }), context(username))).status,
+    ).toBe(403);
+    expect(
+      (await DELETE(incoming(account, 'DELETE', { origin: options.origin }), context(account)))
+        .status,
+    ).toBe(401);
+    const body = { newUsername: 'recette-renommee', currentPassword: 'synthetic-only' };
+    expect(
+      (await PATCH(incoming(username, 'PATCH', { ...options, body }), context(username))).status,
+    ).toBe(200);
+    expect((await DELETE(incoming(account, 'DELETE', options), context(account))).status).toBe(204);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(String(fetch.mock.calls[0][0])).toBe('http://backend:4000/api/v1/admin/' + username);
+    expect(fetch.mock.calls[0][1]).toMatchObject({ method: 'PATCH', body: JSON.stringify(body) });
+    expect(String(fetch.mock.calls[1][0])).toBe('http://backend:4000/api/v1/admin/' + account);
+    expect(fetch.mock.calls[1][1]).toMatchObject({ method: 'DELETE' });
   });
   it('utilise l’origine publique configurée derrière proxy', async () => {
     vi.stubEnv('BACKEND_URL', 'http://backend:4000');
@@ -160,6 +188,19 @@ describe('BFF administration', () => {
     });
     expect(init.cache).toBe('no-store');
     expect(init.redirect).toBe('error');
+  });
+  it('transmet la référence de commande via le proxy authentifié', async () => {
+    vi.stubEnv('BACKEND_URL', 'http://backend:4000');
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ items: [] })));
+    vi.stubGlobal('fetch', fetch);
+    const reference = '33333333-3333-4333-8333-333333333333';
+    const path = 'customer-requests';
+    const query = `${path}?reference=${reference}`;
+    expect((await GET(incoming(query), context(path))).status).toBe(401);
+    expect(fetch).not.toHaveBeenCalled();
+    expect((await GET(incoming(query, 'GET', { cookie: true }), context(path))).status).toBe(200);
+    expect(String(fetch.mock.calls[0][0])).toBe(`http://backend:4000/api/v1/admin/${query}`);
+    expect(fetch.mock.calls[0][1].headers.Authorization).toBe(`Bearer ${session}`);
   });
   it('refuse les fichiers multipart et les corps JSON volumineux', async () => {
     const request = new NextRequest('http://localhost:3000/api/admin/products', {

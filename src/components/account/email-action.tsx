@@ -1,7 +1,12 @@
 'use client';
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
-import { customerFetch, customerError, notifyCustomerChange } from '@/lib/customer-client';
+import {
+  CUSTOMER_PASSWORD_MIN_LENGTH,
+  customerFetch,
+  customerError,
+  notifyCustomerChange,
+} from '@/lib/customer-client';
 import { PasswordField } from './password-field';
 import styles from './account.module.css';
 
@@ -71,7 +76,7 @@ export function EmailAction({ reset = false }: { reset?: boolean }) {
           <>
             <p className={styles.description}>
               {reset
-                ? 'Au moins 12 caractères. Après validation, vos anciennes sessions seront fermées.'
+                ? `Au moins ${CUSTOMER_PASSWORD_MIN_LENGTH} caractères. Après validation, vos anciennes sessions seront fermées.`
                 : 'Validez cette adresse pour recevoir les nouvelles de vos demandes.'}
             </p>
             {error && (

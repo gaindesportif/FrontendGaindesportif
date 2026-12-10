@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
+import { contactForm, orderFlockingSchema } from '@/lib/boutique-order';
 import { readBoundedBody } from '@/lib/bounded-json.server';
 import { backendClientHeaders } from '@/lib/backend-request.server';
 import {
+  CUSTOMER_PASSWORD_MIN_LENGTH,
   customerConfigSchema,
   customerHistorySchema,
   customerRequestsSchema,
@@ -13,7 +15,7 @@ import {
 export const dynamic = 'force-dynamic';
 const COOKIE = 'gs_customer_session';
 const UUID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
-const password = z.string().min(12).max(128);
+const password = z.string().min(CUSTOMER_PASSWORD_MIN_LENGTH).max(128);
 const displayName = z.string().trim().min(2).max(100);
 const email = z.string().trim().toLowerCase().pipe(z.email().max(254));
 const emailToken = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
@@ -29,9 +31,24 @@ const rules: Array<{ pattern: RegExp; methods: string[]; public?: boolean }> = [
   { pattern: /^history$/, methods: ['GET', 'POST', 'DELETE'] },
   { pattern: /^history\/settings$/, methods: ['PATCH'] },
   { pattern: /^requests$/, methods: ['GET', 'POST', 'DELETE'] },
+  { pattern: /^requests\/checkout$|^reviews$/, methods: ['POST'] },
 ];
+const requestFields = {
+  productId: z.uuid(),
+  quantity: z.number().int().min(1).max(99),
+  size: z.string().trim().min(1).max(40).optional(),
+  color: z.string().trim().min(1).max(40).optional(),
+  requestKey: z.uuid(),
+  withFlocking: z.boolean().optional(),
+};
 const schemas: Record<string, z.ZodType> = {
-  'auth/register': z.strictObject({ email, displayName, password, consent: z.literal(true) }),
+  'auth/register': z.strictObject({
+    email,
+    displayName,
+    password,
+    consent: z.literal(true),
+    ...contactForm,
+  }),
   'auth/login': z.strictObject({ email, password: z.string().min(1).max(128) }),
   'auth/forgot': z.strictObject({ email }),
   'auth/reset': z.strictObject({ token: emailToken, newPassword: password }),
@@ -42,17 +59,27 @@ const schemas: Record<string, z.ZodType> = {
     newPassword: password,
   }),
   'auth/logout': z.strictObject({}),
-  'profile:PATCH': z.strictObject({ displayName }),
+  'profile:PATCH': z.strictObject({ displayName, ...contactForm }),
   'profile:DELETE': z.strictObject({ password: z.string().min(1).max(128) }),
   'wishlist/merge': z.strictObject({ productIds: z.array(z.uuid()).max(100) }),
   'history:POST': z.strictObject({ productId: z.uuid() }),
   'history/settings': z.strictObject({ enabled: z.boolean() }),
-  'requests:POST': z.strictObject({
+  'requests:POST': z.strictObject(requestFields),
+  'requests/checkout': z.strictObject({
+    ...requestFields,
+    fulfillment: z.enum(['delivery', 'pickup']),
+    edition: z.enum(['fan', 'player']).optional(),
+    age: z.number().int().min(2).max(12).optional(),
+    flocking: orderFlockingSchema.optional(),
+  }),
+  reviews: z.strictObject({
     productId: z.uuid(),
-    quantity: z.number().int().min(1).max(99),
-    size: z.string().trim().min(1).max(40).optional(),
-    color: z.string().trim().min(1).max(40).optional(),
-    requestKey: z.uuid(),
+    rating: z.number().int().min(1).max(5),
+    comment: z
+      .string()
+      .trim()
+      .max(1000)
+      .regex(/^[^<>]*$/),
   }),
 };
 type Context = { params: Promise<{ path: string[] }> };
@@ -92,6 +119,10 @@ function errorMessage(status: number, path: string) {
     return ['auth/login'].includes(path)
       ? 'Les informations saisies ne permettent pas de vous connecter. Vérifiez-les et réessayez.'
       : 'Votre session a expiré. Reconnectez-vous pour continuer.';
+  if (path === 'reviews' && status === 403)
+    return 'Vous pourrez donner votre avis après réception de ce produit.';
+  if (path === 'requests/checkout' && (status === 400 || status === 409))
+    return 'Vérifiez vos coordonnées et les options de l’article. Le stock ou les options ont peut-être changé.';
   if (status === 409)
     return 'Un compte existe peut-être déjà avec cette adresse. Essayez de vous connecter ou de récupérer votre accès.';
   if (status === 429) return 'Trop de tentatives. Patientez quelques minutes avant de réessayer.';
@@ -99,7 +130,7 @@ function errorMessage(status: number, path: string) {
   if (status === 400 || status === 422)
     return ['auth/reset', 'auth/verify'].includes(path)
       ? 'Ce lien est invalide, expiré ou déjà utilisé. Demandez un nouveau lien.'
-      : 'Vérifiez les champs. Le nouveau mot de passe doit contenir au moins 12 caractères.';
+      : 'Vérifiez les champs indiqués et réessayez.';
   if (status === 503 && ['auth/forgot', 'auth/resend-verification'].includes(path))
     return 'Le service e-mail est momentanément indisponible. Réessayez plus tard.';
   if (status === 403)
@@ -238,6 +269,12 @@ async function proxy(request: NextRequest, context: Context) {
     if (path === 'history/settings') return json(z.object({ enabled: z.boolean() }).parse(data));
     if (path === 'history') return json(customerHistorySchema.parse(data));
     if (path === 'requests') return json(customerRequestsSchema.parse(data));
+    if (path === 'requests/checkout')
+      return json(
+        z.object({ id: z.uuid(), unitPriceXof: z.number().int().positive() }).parse(data),
+        201,
+      );
+    if (path === 'reviews') return json(z.object({ ok: z.literal(true) }).parse(data), 201);
     throw new Error();
   } catch {
     return json({ message: errorMessage(503, path) }, 503);

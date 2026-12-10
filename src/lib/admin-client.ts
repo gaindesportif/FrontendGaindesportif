@@ -13,6 +13,7 @@ export type ProductMedia = {
   type: 'image' | 'video';
   alt: string;
   position: number;
+  view?: 'front' | 'back' | null;
 };
 
 export type AdminProduct = {
@@ -28,6 +29,8 @@ export type AdminProduct = {
   colors: string[];
   previewColor?: string | null;
   flockingPriceXof?: number | null;
+  playerPriceXof?: number | null;
+  kidsEnabled?: boolean;
   availability: 'available' | 'on_request' | 'unavailable';
   status: 'draft' | 'published' | 'deleting';
   media: ProductMedia[];
@@ -36,6 +39,13 @@ export type AdminProduct = {
   pendingMediaCleanup?: number;
   publicationReady?: boolean;
 };
+
+export function validAdminOrderReference(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+  );
+}
 
 export class AdminApiError extends Error {
   constructor(

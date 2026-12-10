@@ -1,9 +1,16 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { AdminOrderNotifications } from './admin-order-notifications';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { AdminApiError, adminError, adminFetch, type AdminUser } from '@/lib/admin-client';
+import {
+  AdminApiError,
+  adminError,
+  adminFetch,
+  validAdminOrderReference,
+  type AdminUser,
+} from '@/lib/admin-client';
 import styles from './admin.module.css';
 
 type SessionState = {
@@ -18,6 +25,7 @@ export function useAdminSession() {
 export function AdminSession({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [user, setUser] = useState<AdminUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -59,6 +67,11 @@ export function AdminSession({ children }: { children: ReactNode }) {
       current = false;
     };
   }, []);
+  const orderReference =
+    pathname === '/administration/demandes' ? searchParams.get('reference') : null;
+  const loginHref = validAdminOrderReference(orderReference)
+    ? `/administration/connexion?reference=${orderReference}`
+    : '/administration/connexion';
   const loginPage = pathname === '/administration/connexion';
   const redirectToLogin = pathname === '/administration' && !loading && !user && !error;
   useEffect(() => {
@@ -82,15 +95,20 @@ export function AdminSession({ children }: { children: ReactNode }) {
       <div className={styles.root}>
         <header className={styles.top}>
           <div>
-            <p className={styles.eyebrow}>Gainde Sportif · Espace privé</p>
-            <p className={styles.subtitle}>Votre boutique et votre rédaction.</p>
+            <p className={styles.eyebrow}>Gaindé Sportif</p>
+            <p className={styles.adminHeading}>Espace de gestion</p>
           </div>
           {user && (
             <div className={styles.actions}>
+              <AdminOrderNotifications key={user.id} />
               <span>
                 {user.displayName} · {user.role === 'owner' ? 'Propriétaire' : 'Administrateur'}
               </span>
-              <button className={`${styles.secondary} button-fill`} onClick={logout} disabled={loggingOut}>
+              <button
+                className={`${styles.secondary} button-fill`}
+                onClick={logout}
+                disabled={loggingOut}
+              >
                 {loggingOut ? 'Déconnexion…' : 'Se déconnecter'}
               </button>
             </div>
@@ -118,7 +136,7 @@ export function AdminSession({ children }: { children: ReactNode }) {
               href="/administration/demandes"
               aria-current={pathname === '/administration/demandes' ? 'page' : undefined}
             >
-              Demandes clients
+              Commandes
             </Link>
             <Link
               href="/administration/media"
@@ -145,11 +163,14 @@ export function AdminSession({ children }: { children: ReactNode }) {
             <h1 className={styles.title}>Accès à la boutique</h1>
             <p>Connectez-vous avec le compte créé par le propriétaire.</p>
             <div className={styles.actions} style={{ marginTop: 20 }}>
-              <Link href="/administration/connexion" className={styles.button}>
+              <Link href={loginHref} className={styles.button}>
                 Se connecter
               </Link>
               {error && (
-                <button className={`${styles.secondary} button-fill`} onClick={() => void refresh()}>
+                <button
+                  className={`${styles.secondary} button-fill`}
+                  onClick={() => void refresh()}
+                >
                   Réessayer
                 </button>
               )}

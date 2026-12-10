@@ -13,10 +13,13 @@ const allowedRoutes: Array<[RegExp, readonly string[]]> = [
   [/^auth\/login$/, ['POST']],
   [/^auth\/me$/, ['GET']],
   [/^auth\/(logout|password)$/, ['POST']],
+  [/^auth\/username$/, ['PATCH']],
   [/^accounts$/, ['GET', 'POST']],
   [/^customer-requests$/, ['GET']],
+  [/^order-notifications\/config$/, ['GET']],
+  [/^order-notifications\/(status|subscribe|unsubscribe)$/, ['POST']],
   [new RegExp(`^customer-requests/${ID}/status$`), ['PATCH']],
-  [new RegExp(`^accounts/${ID}$`), ['PATCH']],
+  [new RegExp(`^accounts/${ID}$`), ['PATCH', 'DELETE']],
   [/^products$/, ['GET', 'POST']],
   [/^categories$/, ['GET', 'POST']],
   [new RegExp(`^products/${ID}$`), ['GET', 'PATCH', 'DELETE']],
@@ -61,6 +64,8 @@ function errorMessage(status: number, path: string): string {
       : 'Votre session a expiré. Reconnectez-vous.';
   if (status === 403) return 'Ce compte n’est pas autorisé à effectuer cette action.';
   if (status === 404) return 'Cet élément n’existe plus ou n’est pas accessible.';
+  if (status === 409 && (path === 'auth/username' || path === 'accounts'))
+    return 'Cet identifiant est déjà utilisé.';
   if (status === 409 && path === 'categories')
     return 'Cette catégorie existe déjà. Sélectionnez-la dans la liste.';
   if (status === 409)
@@ -72,14 +77,20 @@ function errorMessage(status: number, path: string): string {
     return 'Le service de rédaction est indisponible. Vos changements ne sont pas confirmés ; réessayez.';
   if (status === 400 || status === 422) {
     if (path === 'auth/login') return 'Vérifiez l’identifiant et le mot de passe.';
+    if (path === 'auth/username')
+      return 'Vérifiez le mot de passe actuel et l’identifiant (4 à 60 caractères).';
     if (path === 'auth/password')
-      return 'Vérifiez le mot de passe actuel et le nouveau mot de passe (12 caractères minimum).';
+      return 'Vérifiez le mot de passe actuel et le nouveau mot de passe (4 caractères minimum).';
     if (path === 'categories') return 'Renseignez un nom de catégorie valide (2 à 80 caractères).';
     if (path.startsWith('accounts'))
-      return 'Vérifiez l’identifiant, le nom et le mot de passe (12 caractères minimum).';
+      return 'Vérifiez l’identifiant, le nom et le mot de passe (4 caractères minimum).';
+    if (path.startsWith('order-notifications'))
+      return 'L’abonnement navigateur est invalide. Réessayez.';
+    if (path.startsWith('customer-requests'))
+      return 'Cette étape ne peut pas être confirmée. Actualisez la commande.';
     if (path.includes('media/'))
-      return 'Vérifiez le type, la taille et les informations du média, puis réessayez.';
-    return 'Vérifiez les champs. Pour publier, renseignez le prix, le stock, la catégorie et au moins une photo.';
+      return 'Vérifiez la photo et sa vue. Pour retirer un recto ou un verso publié, remplacez-le ou repassez le maillot en brouillon.';
+    return 'Vérifiez les prix, le stock et la catégorie. Pour publier un maillot, désignez le recto et le verso.';
   }
   if (path.includes('media/'))
     return 'Les médias sont indisponibles. Vous pouvez conserver le produit en brouillon et réessayer plus tard.';
@@ -128,6 +139,10 @@ async function proxy(request: NextRequest, context: Context) {
       const value = request.nextUrl.searchParams.get(key);
       if (value !== null) url.searchParams.set(key, value);
     }
+    if (path === 'customer-requests') {
+      const reference = request.nextUrl.searchParams.get('reference');
+      if (reference !== null) url.searchParams.set('reference', reference);
+    }
     const upstream = await fetch(url, {
       method: request.method,
       headers,
@@ -146,6 +161,8 @@ async function proxy(request: NextRequest, context: Context) {
     }
     if (path === 'auth/logout')
       return clearSession(new NextResponse(null, { status: 204, headers: responseHeaders }));
+    if (upstream.status === 204)
+      return new NextResponse(null, { status: 204, headers: responseHeaders });
     const data = await upstream.json();
     if (path === 'auth/login') {
       const expires = new Date(data.expiresAt);

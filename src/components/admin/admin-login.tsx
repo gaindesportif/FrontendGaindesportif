@@ -8,8 +8,11 @@ import { useAdminSession } from './admin-session';
 import { PasswordInput } from '../password-input';
 import styles from './admin.module.css';
 
-export function AdminLogin() {
+export function AdminLogin({ reference }: { reference?: string }) {
   const router = useRouter();
+  const destination = reference
+    ? `/administration/demandes?reference=${reference}`
+    : '/administration';
   const { user, refresh } = useAdminSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -33,7 +36,7 @@ export function AdminLogin() {
       });
       form.reset();
       await refresh();
-      router.replace('/administration');
+      router.replace(destination);
     } catch (error) {
       setError(error instanceof AdminApiError ? error.message : adminError(error));
     } finally {
@@ -49,8 +52,8 @@ export function AdminLogin() {
       {user ? (
         <>
           <p>Votre session est ouverte.</p>
-          <Link className={styles.button} href="/administration">
-            Gérer les produits
+          <Link className={styles.button} href={destination}>
+            {reference ? 'Ouvrir la commande' : 'Gérer les produits'}
           </Link>
         </>
       ) : (

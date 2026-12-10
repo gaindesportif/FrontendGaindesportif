@@ -1,9 +1,12 @@
 'use client';
 import Link from 'next/link';
+import { OrderContactFields } from './order-contact-fields';
+import { readContact } from '@/lib/boutique-order';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowRight, Heart, History, ShieldCheck } from 'lucide-react';
 import {
+  CUSTOMER_PASSWORD_MIN_LENGTH,
   customerError,
   customerFetch,
   notifyCustomerChange,
@@ -68,6 +71,7 @@ export function AccountAuth({ mode }: { mode: Mode }) {
           body: JSON.stringify({
             email,
             displayName: String(fields.get('displayName') || '').trim(),
+            ...readContact(fields),
             password,
             consent: fields.get('consent') === 'on',
           }),
@@ -228,12 +232,13 @@ export function AccountAuth({ mode }: { mode: Mode }) {
                     spellCheck={false}
                   />
                 </div>
+                {register && <OrderContactFields prefix="register" />}
                 {!recover && (
                   <PasswordField
                     id="password"
                     label={recover ? 'Nouveau mot de passe' : 'Mot de passe'}
                     autoComplete={register || recover ? 'new-password' : 'current-password'}
-                    minimum={register || recover ? 12 : 1}
+                    minimum={register || recover ? CUSTOMER_PASSWORD_MIN_LENGTH : 1}
                     hint={register}
                   />
                 )}

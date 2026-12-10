@@ -1,65 +1,324 @@
 'use client';
+
+import Image from 'next/image';
+import Link from 'next/link';
+import { Camera, MapPin, MessageCircle, Package, Phone, RefreshCw, Share2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Dialog } from '@/components/dialog';
+import { OrderProgress } from '@/components/account/order-progress';
+import { FlockingPhoto } from '@/components/catalogue/flocking-photo';
+import {
+  flockingInks,
+  orderSteps,
+  usesLightFlocking,
+  type OrderDetails,
+  type OrderStatus,
+} from '@/lib/boutique-order';
 import { adminFetch, adminError, formatAdminPrice } from '@/lib/admin-client';
 import { requestStatusLabels } from '@/lib/customer-client';
 import styles from './admin.module.css';
-type Status = keyof typeof requestStatusLabels;
+
+type Contact = {
+  displayName: string;
+  email: string;
+  phone?: string | null;
+  region?: string | null;
+  locality?: string | null;
+};
 type Entry = {
   id: string;
   productName: string;
+  productSlug: string;
+  image: string | null;
+  orderDetails?: OrderDetails | null;
+  productPreviewColor?: string | null;
   quantity: number;
   priceXof: number;
   size: string | null;
   color: string | null;
   createdAt: string;
-  processingStatus: Status;
+  processingStatus: OrderStatus;
   statusVersion: number;
   notificationStatus: string;
-  account: { displayName: string; email: string; emailVerifiedAt: string | null };
+  account: Contact & { emailVerifiedAt: string | null };
 };
 type Result = { items: Entry[]; total: number; page: number; mailConfigured: boolean };
-const transitions: Record<Status, Status[]> = {
+const legacyTransitions: Record<OrderStatus, OrderStatus[]> = {
   prepared: ['received', 'cancelled'],
   received: ['shipped', 'delivered', 'cancelled'],
   shipped: ['delivered', 'cancelled'],
+  preparing: [],
+  ready: [],
   delivered: [],
   cancelled: [],
 };
-const notifications: Record<string, string> = {
-  none: 'Aucun e-mail en attente',
-  queued: 'E-mail en attente',
-  sending: 'Envoi en cours',
-  sent: 'E-mail accepté par le serveur de messagerie',
-  failed: 'Envoi en échec',
-  cancelled: 'Envoi annulé ou expiré',
+const actionLabels: Record<OrderStatus, string> = {
+  prepared: 'Préparer la demande',
+  received: 'Confirmer la commande',
+  preparing: 'Démarrer la préparation',
+  shipped: 'Confirmer le départ en livraison',
+  ready: 'Marquer prête au retrait',
+  delivered: 'Confirmer la remise',
+  cancelled: 'Annuler la commande',
 };
-export function AdminCustomerRequests() {
+const notifications: Record<string, string> = {
+  queued: 'Confirmation e-mail en attente',
+  sending: 'Confirmation e-mail en cours',
+  sent: 'Confirmation acceptée par le serveur e-mail',
+  failed: 'Envoi e-mail en échec',
+  cancelled: 'Envoi e-mail annulé ou expiré',
+};
+
+function transitions(entry: Entry): readonly OrderStatus[] {
+  if (!entry.orderDetails) return legacyTransitions[entry.processingStatus];
+  const steps = orderSteps(entry.orderDetails.fulfillment);
+  const index = steps.findIndex(({ id }) => id === entry.processingStatus);
+  const next = steps[index + 1];
+  return index >= 0 && next ? [next.id, 'cancelled'] : [];
+}
+
+function supplierText(entry: Entry, image: string | null) {
+  const { orderDetails: details } = entry;
+  const flocking = details?.flocking;
+  return [
+    'Préparation article · Gaindé Sportif',
+    `Article : ${entry.productName}`,
+    `Quantité : ${entry.quantity}`,
+    ...(details?.edition ? [`Version : ${details.edition === 'player' ? 'Player' : 'Fan'}`] : []),
+    ...(details?.age
+      ? [`Taille enfant : ${details.age} ans`]
+      : entry.size
+        ? [`Taille : ${entry.size}`]
+        : []),
+    ...(entry.color ? [`Couleur : ${entry.color}`] : []),
+    ...(image ? [`Photo de l’article : ${image}`] : []),
+    ...(flocking
+      ? [
+          'Avec flocage',
+          `Nom : ${flocking.name.toUpperCase()}`,
+          `Numéro : ${flocking.number}`,
+          ...(flocking.inkColor
+            ? [`Couleur du flocage : ${flockingInks[flocking.inkColor].label}`]
+            : []),
+          `Position du nom (depuis gauche et haut) : ${flocking.namePosition.x} %, ${flocking.namePosition.y} %`,
+          `Position du numéro (depuis gauche et haut) : ${flocking.numberPosition.x} %, ${flocking.numberPosition.y} %`,
+          ...(details?.backImage ? [`Photo du verso : ${details.backImage}`] : []),
+        ]
+      : [details ? 'Sans flocage' : 'Flocage à vérifier avant préparation']),
+  ].join('\n');
+}
+
+function OrderCard({
+  entry,
+  onChange,
+  onShare,
+}: {
+  entry: Entry;
+  onChange: (status: OrderStatus) => void;
+  onShare: (text: string) => void;
+}) {
+  const order = entry.orderDetails;
+  const client = order?.contact ?? entry.account;
+  const image = order?.image ?? entry.image;
+  const phone = client.phone && /^\+[1-9]\d{7,14}$/.test(client.phone) ? client.phone : null;
+  const fulfillment =
+    order?.fulfillment === 'delivery'
+      ? 'Livraison'
+      : order?.fulfillment === 'pickup'
+        ? 'Retrait'
+        : 'À convenir';
+  const label =
+    orderSteps(order?.fulfillment ?? 'delivery').find((step) => step.id === entry.processingStatus)
+      ?.label ?? requestStatusLabels[entry.processingStatus];
+  return (
+    <article className={styles.orderCard}>
+      <header className={styles.orderHead}>
+        <div>
+          <time dateTime={entry.createdAt}>
+            {new Date(entry.createdAt).toLocaleString('fr-SN', {
+              dateStyle: 'medium',
+              timeStyle: 'short',
+              timeZone: 'Africa/Dakar',
+            })}
+          </time>
+          <h2>{entry.productName}</h2>
+        </div>
+        <span className={styles.orderBadge} data-status={entry.processingStatus}>
+          {label}
+        </span>
+      </header>
+      <div className={styles.orderColumns}>
+        <section className={styles.orderProduct} aria-label="Article commandé">
+          <div className={styles.orderPhoto}>
+            {image ? (
+              <Image src={image} alt={entry.productName} fill unoptimized sizes="120px" />
+            ) : (
+              <Camera size={27} aria-label="Photo indisponible" />
+            )}
+          </div>
+          <div>
+            <h3>Article</h3>
+            <p>
+              {entry.quantity} × {formatAdminPrice(entry.priceXof)}
+            </p>
+            <strong>{formatAdminPrice(entry.quantity * entry.priceXof)}</strong>
+            <p>
+              {[
+                order?.edition === 'player' ? 'Player' : order?.edition === 'fan' ? 'Fan' : null,
+                order?.age ? `${order.age} ans` : entry.size,
+                entry.color,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+            {order && (
+              <p>
+                {order.flocking
+                  ? `Flocage · ${order.flocking.name} · N° ${order.flocking.number}`
+                  : 'Sans flocage'}
+                {order.flocking?.inkColor && ` · ${flockingInks[order.flocking.inkColor].label}`}
+              </p>
+            )}
+          </div>
+        </section>
+        <section className={styles.orderContact} aria-label="Coordonnées client">
+          <h3>Client</h3>
+          <strong>{client.displayName}</strong>
+          <p>{client.email}</p>
+          {phone && <p>{phone}</p>}
+          <p className={styles.orderLocation}>
+            <MapPin size={15} aria-hidden="true" />
+            {client.locality && client.region
+              ? `${client.locality}, ${client.region}`
+              : 'Localité non renseignée'}{' '}
+            · {fulfillment}
+          </p>
+          {phone && (
+            <div className={styles.orderLinks}>
+              <a
+                className={`${styles.secondary} button-fill`}
+                href={`https://wa.me/${phone.slice(1)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <MessageCircle size={16} aria-hidden="true" /> WhatsApp
+              </a>
+              <a className={`${styles.secondary} button-fill`} href={`tel:${phone}`}>
+                <Phone size={16} aria-hidden="true" /> Appeler
+              </a>
+            </div>
+          )}
+        </section>
+      </div>
+      {order?.flocking && order.backImage && (
+        <details className={styles.orderFlocking}>
+          <summary>Voir le flocage sur le verso</summary>
+          <FlockingPhoto
+            url={order.backImage}
+            value={order.flocking}
+            light={usesLightFlocking(
+              order.flockingPreviewColor ?? (entry.productPreviewColor || entry.color),
+            )}
+          />
+        </details>
+      )}
+      {order && <OrderProgress status={entry.processingStatus} fulfillment={order.fulfillment} />}
+      <p className={styles.orderReference}>Référence {entry.id}</p>
+      {notifications[entry.notificationStatus] && (
+        <p className={styles.hint}>{notifications[entry.notificationStatus]}</p>
+      )}
+      <footer className={styles.orderActions}>
+        <button
+          className={`${styles.secondary} button-fill`}
+          type="button"
+          onClick={() => onShare(supplierText(entry, image))}
+        >
+          <Share2 size={16} aria-hidden="true" /> Partager avec le fournisseur
+        </button>
+        <div className={styles.actions}>
+          {transitions(entry).map((status) => (
+            <button
+              key={status}
+              type="button"
+              onClick={() => onChange(status)}
+              className={status === 'cancelled' ? styles.danger : styles.button}
+            >
+              {actionLabels[status]}
+            </button>
+          ))}
+        </div>
+      </footer>
+    </article>
+  );
+}
+
+export function AdminCustomerRequests({ reference }: { reference?: string }) {
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
   const [data, setData] = useState<Result | null>(null);
   const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
   const [notice, setNotice] = useState('');
   const [pending, setPending] = useState(false);
-  const [choice, setChoice] = useState<{ entry: Entry; status: Status } | null>(null);
+  const [share, setShare] = useState<string | null>(null);
+  const [shareNotice, setShareNotice] = useState('');
+  const [choice, setChoice] = useState<{ entry: Entry; status: OrderStatus } | null>(null);
   useEffect(() => {
     let active = true;
-    adminFetch<Result>(`customer-requests?page=${page}`)
-      .then((value) => {
+    let fetching = false;
+    async function load(background = false) {
+      if (fetching || (background && document.hidden)) return;
+      fetching = true;
+      try {
+        const query = reference ? `reference=${reference}` : `page=${page}`;
+        const value = await adminFetch<Result>(`customer-requests?${query}`);
         if (active) {
           setData(value);
-          setError('');
+          setLoadError('');
         }
-      })
-      .catch((error) => {
-        if (active) setError(adminError(error));
-      });
+      } catch (error) {
+        if (active && !background) setLoadError(adminError(error));
+      } finally {
+        fetching = false;
+      }
+    }
+    function refresh() {
+      void load(true);
+    }
+    void load();
+    const timer = window.setInterval(refresh, 10000);
+    document.addEventListener('visibilitychange', refresh);
     return () => {
       active = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
     };
-  }, [page, revision]);
+  }, [page, reference, revision]);
+
+  async function copySupplier() {
+    if (!share) return;
+    try {
+      await navigator.clipboard.writeText(share);
+      setShareNotice('Fiche fournisseur copiée.');
+    } catch {
+      setShareNotice('Sélectionnez le texte pour le copier.');
+    }
+  }
+  async function shareSupplier() {
+    if (!share) return;
+    if (!navigator.share) {
+      await copySupplier();
+      return;
+    }
+    try {
+      await navigator.share({ text: share });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') return;
+      await copySupplier();
+    }
+  }
   async function confirm() {
-    if (!choice) return;
+    if (!choice || pending) return;
     setPending(true);
     setError('');
     setNotice('');
@@ -77,13 +336,15 @@ export function AdminCustomerRequests() {
       );
       setNotice(
         result.notification === 'queued'
-          ? 'Statut enregistré. L’e-mail est en attente d’envoi.'
+          ? 'Étape enregistrée. L’e-mail de confirmation est en attente d’envoi.'
           : result.notification === 'unverified'
-            ? 'Statut enregistré. Aucun e-mail envoyé : le client doit confirmer son adresse.'
-            : 'Statut enregistré dans l’espace client. Aucun e-mail envoyé.',
+            ? 'Étape enregistrée. Le client doit vérifier son adresse pour recevoir des e-mails.'
+            : result.notification === 'unconfigured'
+              ? 'Étape enregistrée. Aucun e-mail envoyé.'
+              : 'Étape enregistrée dans l’espace du client.',
       );
       setChoice(null);
-      setRevision((v) => v + 1);
+      setRevision((value) => value + 1);
     } catch (error) {
       setError(adminError(error));
     } finally {
@@ -91,29 +352,41 @@ export function AdminCustomerRequests() {
     }
   }
   return (
-    <section className={styles.panel}>
-      <h1 className={styles.title}>Demandes clients</h1>
-      <p>
-        Ces demandes ont été préparées sur le site. Vérifiez leur réception réelle dans WhatsApp
-        avant de confirmer un statut. Les e-mails concernent uniquement les adresses confirmées.
-      </p>
-      <div className={styles.actions}>
-        <button
-          className={`${styles.secondary} button-fill`}
-          disabled={pending}
-          onClick={() => setRevision((v) => v + 1)}
-        >
-          Actualiser
-        </button>
-      </div>
+    <section className={styles.orderWorkspace} aria-labelledby="orders-title">
+      <header className={styles.ordersHeader}>
+        <div>
+          <h1 id="orders-title" className={styles.title}>
+            {reference ? 'Détail de la commande' : 'Commandes clients'}
+          </h1>
+          <p>
+            Convenez des modalités avec le client sur WhatsApp ou par téléphone, puis confirmez la
+            commande.
+          </p>
+        </div>
+        <div className={styles.actions}>
+          {reference && (
+            <Link href="/administration/demandes" className={`${styles.secondary} button-fill`}>
+              Toutes les commandes
+            </Link>
+          )}
+          <button
+            type="button"
+            className={`${styles.secondary} button-fill`}
+            disabled={pending}
+            onClick={() => setRevision((value) => value + 1)}
+          >
+            <RefreshCw size={16} aria-hidden="true" /> Actualiser
+          </button>
+        </div>
+      </header>
       {data && !data.mailConfigured && (
-        <p className={styles.hint}>
-          Les e-mails sont désactivés. Le suivi reste disponible dans l’espace client.
+        <p className={styles.notice}>
+          Les e-mails sont désactivés. Les étapes restent visibles dans l’espace client.
         </p>
       )}
-      {error && !choice && (
+      {(loadError || (error && !choice)) && (
         <p role="alert" className={styles.error}>
-          {error}
+          {loadError || error}
         </p>
       )}
       {notice && (
@@ -121,94 +394,91 @@ export function AdminCustomerRequests() {
           {notice}
         </p>
       )}
-      {!data ? (
-        <p role="status">Chargement des demandes…</p>
-      ) : data.items.length === 0 ? (
-        <p>Aucune demande préparée pour le moment.</p>
-      ) : (
-        data.items.map((entry) => (
-          <article key={entry.id} className={styles.panel}>
-            <h2 className={styles.subtitle}>{entry.productName}</h2>
-            <p>
-              {entry.account.displayName} · {entry.account.email}
-              {data.mailConfigured && !entry.account.emailVerifiedAt && ' · Adresse non confirmée'}
-            </p>
-            <p>
-              Quantité : {entry.quantity} · Prix unitaire affiché :{' '}
-              {formatAdminPrice(entry.priceXof)}
-              {entry.size && ` · Taille : ${entry.size}`}
-              {entry.color && ` · Couleur : ${entry.color}`}
-            </p>
-            <p>
-              Référence : {entry.id} · {new Date(entry.createdAt).toLocaleString('fr-SN')}
-            </p>
-            <p>
-              <strong>{requestStatusLabels[entry.processingStatus]}</strong> ·{' '}
-              {notifications[entry.notificationStatus] || 'État à vérifier'}
-            </p>
-            <div className={styles.actions}>
-              {transitions[entry.processingStatus].map((status) => (
-                <button
-                  key={status}
-                  className={`${styles.secondary} button-fill`}
-                  onClick={() => {
-                    setError('');
-                    setChoice({ entry, status });
-                  }}
-                >
-                  Confirmer : {requestStatusLabels[status].toLowerCase()}
-                </button>
-              ))}
-            </div>
-          </article>
-        ))
+      {!data && !loadError && <p role="status">Chargement des commandes…</p>}
+      {data?.items.length === 0 && (
+        <div className={styles.orderEmpty}>
+          <Package size={32} aria-hidden="true" />
+          <p>{reference ? 'Cette demande est introuvable.' : 'Aucune demande pour l’instant.'}</p>
+        </div>
       )}
-      {data && (
-        <div className={styles.actions}>
+      {data?.items.map((entry) => (
+        <OrderCard
+          key={entry.id}
+          entry={entry}
+          onShare={(text) => {
+            setShare(text);
+            setShareNotice('');
+          }}
+          onChange={(status) => {
+            setError('');
+            setChoice({ entry, status });
+          }}
+        />
+      ))}
+      {data && data.total > 20 && (
+        <div className={styles.orderPagination}>
           <button
+            type="button"
             className={`${styles.secondary} button-fill`}
             disabled={page === 1}
-            onClick={() => {
-              setData(null);
-              setPage((p) => p - 1);
-            }}
+            onClick={() => setPage((value) => value - 1)}
           >
             Précédent
           </button>
           <span>
-            Page {page} · {data.total} demande(s)
+            Page {data.page} · {data.total} demandes
           </span>
           <button
+            type="button"
             className={`${styles.secondary} button-fill`}
             disabled={page * 20 >= data.total}
-            onClick={() => {
-              setData(null);
-              setPage((p) => p + 1);
-            }}
+            onClick={() => setPage((value) => value + 1)}
           >
             Suivant
           </button>
         </div>
       )}
+      <Dialog open={!!share} onClose={() => setShare(null)} title="Partager avec le fournisseur">
+        <h2>Fiche fournisseur</h2>
+        <label className={styles.field}>
+          Informations de préparation
+          <textarea className={styles.supplierText} readOnly rows={9} value={share ?? ''} />
+        </label>
+        <div className={styles.actions}>
+          <button
+            className={`${styles.secondary} button-fill`}
+            type="button"
+            onClick={() => void copySupplier()}
+          >
+            Copier
+          </button>
+          <button className={styles.button} type="button" onClick={() => void shareSupplier()}>
+            Partager
+          </button>
+        </div>
+        {shareNotice && <p role="status">{shareNotice}</p>}
+      </Dialog>
       <Dialog
         open={!!choice}
         onClose={() => {
           if (!pending) setChoice(null);
         }}
-        title="Confirmer le suivi"
+        title="Mettre à jour le suivi"
       >
         {choice && (
           <>
-            <h2>{requestStatusLabels[choice.status]}</h2>
+            <h2>{actionLabels[choice.status]}</h2>
             <p>
-              Vous confirmez avoir vérifié cette information pour « {choice.entry.productName} »
-              auprès de votre équipe.
+              {choice.entry.productName} · {choice.entry.quantity} article(s)
             </p>
-            <p>
-              {data?.mailConfigured
-                ? 'Cette action enregistrera le statut et préparera un e-mail si l’adresse du client est confirmée.'
-                : 'Cette action enregistrera le statut dans l’espace client. Aucun e-mail ne sera envoyé.'}
-            </p>
+            {choice.status === 'received' && (
+              <p>
+                Confirmez après accord avec le client. Le suivi sera mis à jour.{' '}
+                {data?.mailConfigured
+                  ? 'Un e-mail sera préparé si son adresse est vérifiée.'
+                  : 'Aucun e-mail ne sera envoyé.'}
+              </p>
+            )}
             {error && (
               <p role="alert" className={styles.error}>
                 {error}
@@ -217,17 +487,19 @@ export function AdminCustomerRequests() {
             <div className={styles.actions}>
               <button
                 className={`${styles.secondary} button-fill`}
+                type="button"
                 disabled={pending}
                 onClick={() => setChoice(null)}
               >
-                Annuler
+                Retour
               </button>
-              <button className={styles.button} disabled={pending} onClick={() => void confirm()}>
-                {pending
-                  ? 'Enregistrement…'
-                  : data?.mailConfigured
-                    ? 'Confirmer et informer le client'
-                    : 'Confirmer le statut'}
+              <button
+                type="button"
+                className={styles.button}
+                disabled={pending}
+                onClick={() => void confirm()}
+              >
+                {pending ? 'Enregistrement…' : 'Confirmer cette étape'}
               </button>
             </div>
           </>

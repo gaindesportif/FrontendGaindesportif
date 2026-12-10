@@ -4,7 +4,9 @@ import AxeBuilder from '@axe-core/playwright';
 // Comptes, données et mots de passe synthétiques : aucun appel à la base ni envoi d’email.
 const password = 'Mot-de-passe-recette-uniquement-42';
 const recoveryCode = 'C'.repeat(43);
+const contact = { phone: '+221770000000', region: 'Dakar', locality: 'Quartier de recette' };
 const alice = {
+  ...contact,
   id: '11111111-1111-4111-8111-111111111111',
   email: 'alice-recette@example.test',
   displayName: 'Alice recette',
@@ -12,6 +14,7 @@ const alice = {
   emailVerifiedAt: null,
 };
 const bob = {
+  ...contact,
   id: '22222222-2222-4222-8222-222222222222',
   email: 'bob-recette@example.test',
   displayName: 'Bob recette',
@@ -160,7 +163,7 @@ async function mockCustomer(
     }
     if (path === 'requests' && method === 'GET')
       return json(route, { items: prepared.get(user.id) ?? [] });
-    if (path === 'requests' && method === 'POST') {
+    if (path === 'requests/checkout' && method === 'POST') {
       prepared.set(user.id, [
         {
           id: product.id,
@@ -172,9 +175,15 @@ async function mockCustomer(
           size: body?.size ?? null,
           color: body?.color ?? null,
           createdAt: '2026-10-21T20:40:00Z',
+          orderDetails: {
+            contact: { ...contact, displayName: user.displayName, email: user.email },
+            fulfillment: body?.fulfillment,
+            image: product.media[0].url,
+            backImage: null,
+          },
         },
       ]);
-      return route.fulfill({ status: 204 });
+      return json(route, { id: product.id, unitPriceXof: product.priceXof }, 201);
     }
     if (path === 'requests' && method === 'DELETE') {
       prepared.set(user.id, []);
@@ -268,6 +277,9 @@ test('compte : inscription, confirmation par e-mail et espace privé sans stocka
   const fixture = await mockCustomer(page);
   await page.goto('/compte/inscription');
   await page.getByLabel('Votre nom', { exact: true }).fill(alice.displayName);
+  await page.getByLabel('Téléphone WhatsApp').fill(contact.phone);
+  await page.getByLabel('Région', { exact: true }).selectOption(contact.region);
+  await page.getByLabel('Localité ou quartier').fill(contact.locality);
   await page.getByLabel('Adresse e-mail', { exact: true }).fill(alice.email);
   await page.getByLabel('Mot de passe', { exact: true }).fill(password);
   await page.getByLabel('Confirmer le mot de passe', { exact: true }).fill(password);
@@ -294,6 +306,7 @@ test('compte : inscription, confirmation par e-mail et espace privé sans stocka
     displayName: alice.displayName,
     password,
     consent: true,
+    ...contact,
   });
 });
 
@@ -470,21 +483,18 @@ test('compte : consultation et demande préparée WhatsApp, effacement et désac
   await expect
     .poll(() => fixture.requests.filter((r) => r.path === 'history' && r.method === 'POST').length)
     .toBeGreaterThan(0);
-  const link = page.getByTestId('product-whatsapp');
-  await expect(link).toHaveAttribute('href', /^https:\/\/wa.me\//);
   const popupPromise = context.waitForEvent('page');
-  await link.click();
+  await page.getByTestId('product-whatsapp').click();
   const popup = await popupPromise;
+  await expect(page.getByRole('link', { name: 'Ouvrir WhatsApp' })).toHaveAttribute(
+    'href',
+    /^https:\/\/wa.me\//,
+  );
   await popup.close();
-  await expect(
-    page.getByRole('main').getByRole('status').filter({ hasText: 'Demande préparée ajoutée' }),
-  ).toBeVisible();
-  await page.goto('/compte');
-  await page.getByRole('button', { name: 'Mes demandes WhatsApp', exact: true }).click();
+  await page.getByRole('link', { name: 'Suivre la demande' }).click();
   await expect(page.getByRole('main').getByText(product.name, { exact: true })).toBeVisible();
-  await expect(page.getByText(/Il ne confirme ni l’envoi du message/)).toBeVisible();
-  await page.getByRole('button', { name: 'Effacer mes demandes', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Vos demandes, au même endroit' })).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: 'Progression de la commande' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Effacer l’ancien historique' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Mon historique', exact: true }).click();
   await expect(page.getByRole('main').getByText(product.name, { exact: true })).toBeVisible();
   await page.getByRole('checkbox', { name: 'Enregistrer les produits que je consulte' }).uncheck();
@@ -537,6 +547,9 @@ test('compte : inscription depuis un favori, confirmation avant reprise de la fi
   await page.getByRole('link', { name: 'Créer mon compte', exact: true }).click();
   await expect(page).toHaveURL(/\/compte\/inscription\?/);
   await page.getByLabel('Votre nom', { exact: true }).fill(alice.displayName);
+  await page.getByLabel('Téléphone WhatsApp').fill(contact.phone);
+  await page.getByLabel('Région', { exact: true }).selectOption(contact.region);
+  await page.getByLabel('Localité ou quartier').fill(contact.locality);
   await page.getByLabel('Adresse e-mail', { exact: true }).fill(alice.email);
   await page.getByLabel('Mot de passe', { exact: true }).fill(password);
   await page.getByLabel('Confirmer le mot de passe', { exact: true }).fill(password);
@@ -634,6 +647,9 @@ test('compte : sans e-mail, inscription et favoris utilisables sans faux message
   const fixture = await mockCustomer(page, { emailEnabled: false });
   await page.goto(`/compte/inscription?next=/boutique/${product.slug}&favorite=${product.id}`);
   await page.getByLabel('Votre nom', { exact: true }).fill(alice.displayName);
+  await page.getByLabel('Téléphone WhatsApp').fill(contact.phone);
+  await page.getByLabel('Région', { exact: true }).selectOption(contact.region);
+  await page.getByLabel('Localité ou quartier').fill(contact.locality);
   await page.getByLabel('Adresse e-mail', { exact: true }).fill(alice.email);
   await page.getByLabel('Mot de passe', { exact: true }).fill(password);
   await page.getByLabel('Confirmer le mot de passe', { exact: true }).fill(password);
@@ -652,9 +668,9 @@ test('compte : sans e-mail, inscription et favoris utilisables sans faux message
   ).toHaveCount(0);
   await expect(page.getByRole('main')).toContainText('ne sont pas activés');
   await page.getByLabel('Votre nom', { exact: true }).fill('Nom actualisé');
-  await page.getByRole('button', { name: 'Enregistrer mon nom', exact: true }).click();
+  await page.getByRole('button', { name: 'Enregistrer mes coordonnées', exact: true }).click();
   await expect(page.getByRole('main').getByRole('status')).toContainText(
-    'Votre nom a été mis à jour.',
+    'Vos coordonnées ont été mises à jour.',
   );
   await expect(page.getByRole('button', { name: 'Mon profil', exact: true })).toHaveAttribute(
     'aria-pressed',

@@ -27,45 +27,31 @@ export default function Privacy() {
       </p>
       <h2>Votre compte et vos favoris</h2>
       <p>
-        La création du compte utilise votre nom, votre adresse e-mail et un mot de passe. Le mot de
-        passe est conservé sous une empreinte sécurisée, jamais en clair. Un cookie de session
-        nécessaire au compte permet de rester connecté pendant 30 jours au maximum. Vous pouvez vous
-        déconnecter à tout moment. L’envoi des e-mails et la récupération du mot de passe par e-mail
-        ne sont pas activés pour le moment.
+        Le compte utilise votre nom, votre adresse e-mail et un mot de passe. Votre téléphone, votre
+        région et votre localité permettent à l’équipe Boutique de vous joindre et de convenir d’une
+        livraison. Le site conserve une empreinte sécurisée du mot de passe et un cookie de session
+        valable jusqu’à 30 jours. Vos favoris suivent votre compte. Vous pouvez modifier vos
+        coordonnées, gérer vos favoris et supprimer votre compte depuis votre espace.
+      </p>
+      <h2>Commandes et e-mails</h2>
+      <p>
+        Les demandes préparées depuis la Boutique associent vos coordonnées aux articles, aux
+        options et au mode de remise choisi. Vous choisissez d’envoyer le message dans WhatsApp.
+        L’équipe renseigne ensuite les étapes de la commande dans votre espace. Le service de
+        messagerie transactionnelle Brevo envoie la confirmation à votre adresse vérifiée. La fiche
+        partagée avec le fournisseur contient les détails de l’article et du flocage nécessaires à
+        sa réalisation.
+      </p>
+      <h2>Historique et avis</h2>
+      <p>
+        Votre compte peut conserver les 30 dernières fiches consultées. Vous pouvez effacer cet
+        historique ou désactiver l’enregistrement. Une fois l’article reçu, vous pouvez publier ou
+        modifier votre note et votre commentaire sur sa fiche publique.
       </p>
       <p>
-        Vos favoris sont associés à votre compte pour les retrouver sur vos appareils. Si une
-        ancienne sélection existe dans ce navigateur, sa récupération dans votre compte nécessite
-        votre action explicite. Vous pouvez retirer vos favoris, modifier votre nom, changer votre
-        mot de passe ou supprimer votre compte depuis votre espace.
-      </p>
-      <h2>Les e-mails liés à votre compte</h2>
-      <p>
-        Aucun e-mail de confirmation, de récupération ou de suivi n’est envoyé actuellement. Le
-        fournisseur et les modalités de traitement seront précisés lors de l’activation de ce
-        service. Les demandes et leurs mises à jour restent consultables dans votre espace client.
-      </p>
-      <h2>Historique et demandes WhatsApp</h2>
-      <p>
-        Lorsque vous êtes connecté et que cette option est activée, les 30 dernières fiches produit
-        consultées sont conservées dans votre compte. Vous pouvez effacer cet historique ou
-        désactiver son enregistrement. Les 50 dernières demandes préparées pour WhatsApp conservent
-        les options choisies et le prix affiché à cet instant. Vous pouvez également les effacer.
-      </p>
-      <p>
-        L’ouverture de WhatsApp ne confirme ni l’envoi du message, ni une commande, ni un paiement.
-        Vous choisissez vous-même d’envoyer le message dans WhatsApp. L’équipe peut ensuite
-        confirmer manuellement la réception, l’expédition, la livraison ou l’annulation d’une
-        demande. Les notifications par e-mail sont désactivées pour le moment. Sans connexion à un
-        compte, les consultations et demandes WhatsApp ne sont pas associées à un compte client par
-        le site.
-      </p>
-      <p>
-        La suppression du compte retire ses sessions, favoris et historiques de la base active. Une
-        copie antérieure peut subsister temporairement dans les sauvegardes privées : celles-ci sont
-        masquées après 14 jours puis éligibles à suppression un jour plus tard, selon le traitement
-        du fournisseur. Les messages que vous avez vous-même envoyés à l’équipe dans WhatsApp
-        relèvent d’un traitement distinct.
+        La suppression du compte retire les sessions, favoris, historiques et avis associés de la
+        base active. Une copie peut subsister temporairement dans les sauvegardes privées. Les
+        messages envoyés directement dans WhatsApp relèvent d’un traitement distinct.
       </p>
       <h2>Installation et mode hors connexion</h2>
       <p>

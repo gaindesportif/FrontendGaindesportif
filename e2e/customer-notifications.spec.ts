@@ -6,6 +6,7 @@ async function setup(page: Page, mailConfigured = true) {
     version = 0;
   let unavailable = false;
   const updates: unknown[] = [];
+  const references: (string | null)[] = [];
   await page.route('**/api/customer/**', (route) =>
     route.fulfill({ status: 401, json: { message: 'Session requise.' } }),
   );
@@ -38,28 +39,33 @@ async function setup(page: Page, mailConfigured = true) {
         json: { ok: true, notification: mailConfigured ? 'queued' : 'unconfigured' },
       });
     }
+    const reference = url.searchParams.get('reference');
+    if (url.pathname.endsWith('/customer-requests')) references.push(reference);
+    const found = !reference || reference === id;
     return route.fulfill({
       json: {
-        items: [
-          {
-            id,
-            productName: 'Article synthétique de recette',
-            quantity: 1,
-            priceXof: 1000,
-            size: null,
-            color: null,
-            createdAt: '2026-10-21T00:00:00Z',
-            processingStatus: status,
-            statusVersion: version,
-            notificationStatus: version ? 'queued' : 'none',
-            account: {
-              displayName: 'Client recette',
-              email: 'client@example.test',
-              emailVerifiedAt: '2026-10-21T00:00:00Z',
-            },
-          },
-        ],
-        total: 1,
+        items: found
+          ? [
+              {
+                id,
+                productName: 'Article synthétique de recette',
+                quantity: 1,
+                priceXof: 1000,
+                size: null,
+                color: null,
+                createdAt: '2026-10-21T00:00:00Z',
+                processingStatus: status,
+                statusVersion: version,
+                notificationStatus: version && mailConfigured ? 'queued' : 'none',
+                account: {
+                  displayName: 'Client recette',
+                  email: 'client@example.test',
+                  emailVerifiedAt: '2026-10-21T00:00:00Z',
+                },
+              },
+            ]
+          : [],
+        total: found ? 1 : 0,
         page: 1,
         mailConfigured,
       },
@@ -67,6 +73,7 @@ async function setup(page: Page, mailConfigured = true) {
   });
   return {
     updates,
+    references,
     fail: () => {
       unavailable = true;
     },
@@ -77,15 +84,15 @@ test('demandes : statut confirmé explicitement, e-mail annoncé en attente et c
 }) => {
   const mock = await setup(page);
   await page.goto('/administration/demandes');
-  await expect(page.getByRole('heading', { name: 'Demandes clients', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Confirmer : demande reçue', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Commandes clients', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Confirmer la commande', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   expect(mock.updates).toHaveLength(0);
   await page.keyboard.press('Escape');
   await expect(dialog).not.toBeVisible();
   expect(mock.updates).toHaveLength(0);
-  await page.getByRole('button', { name: 'Confirmer : demande reçue', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirmer la commande', exact: true }).click();
   expect(
     (
       await new AxeBuilder({ page })
@@ -94,13 +101,11 @@ test('demandes : statut confirmé explicitement, e-mail annoncé en attente et c
         .analyze()
     ).violations,
   ).toEqual([]);
-  await dialog
-    .getByRole('button', { name: 'Confirmer et informer le client', exact: true })
-    .click();
+  await dialog.getByRole('button', { name: 'Confirmer cette étape', exact: true }).click();
   await expect(page.getByRole('main').getByRole('status')).toContainText('en attente');
   expect(mock.updates).toEqual([{ status: 'received', version: 0, confirmed: true }]);
   await expect(
-    page.getByRole('button', { name: 'Confirmer : produit livré', exact: true }),
+    page.getByRole('button', { name: 'Confirmer la remise', exact: true }),
   ).toBeVisible();
 });
 test('demandes : panne réseau conservée dans la confirmation sans annoncer un envoi', async ({
@@ -109,11 +114,9 @@ test('demandes : panne réseau conservée dans la confirmation sans annoncer un 
   const mock = await setup(page);
   mock.fail();
   await page.goto('/administration/demandes');
-  await page.getByRole('button', { name: 'Confirmer : demande reçue', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirmer la commande', exact: true }).click();
   const dialog = page.getByRole('dialog');
-  await dialog
-    .getByRole('button', { name: 'Confirmer et informer le client', exact: true })
-    .click();
+  await dialog.getByRole('button', { name: 'Confirmer cette étape', exact: true }).click();
   await expect(dialog.getByRole('alert')).toContainText('indisponible');
   await expect(page.getByRole('main').getByRole('status')).toHaveCount(0);
   await expect(dialog).toBeVisible();
@@ -124,13 +127,47 @@ test('demandes : suivi confirmé sans e-mail et sans demande de vérification cl
 }) => {
   const mock = await setup(page, false);
   await page.goto('/administration/demandes');
-  await page.getByRole('button', { name: 'Confirmer : demande reçue', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirmer la commande', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('Aucun e-mail ne sera envoyé');
-  await dialog.getByRole('button', { name: 'Confirmer le statut', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Confirmer cette étape', exact: true }).click();
   await expect(page.getByRole('main').getByRole('status')).toContainText('Aucun e-mail envoyé');
   expect(mock.updates).toEqual([{ status: 'received', version: 0, confirmed: true }]);
   await expect(
-    page.getByRole('button', { name: 'Confirmer : produit livré', exact: true }),
+    page.getByRole('button', { name: 'Confirmer la remise', exact: true }),
   ).toBeVisible();
+});
+
+test('demandes : le lien e-mail retrouve la commande après connexion', async ({ page }) => {
+  const mock = await setup(page);
+  let signedIn = false;
+  await page.route('**/api/admin/auth/**', (route) => {
+    if (route.request().url().endsWith('/auth/login')) {
+      signedIn = true;
+      return route.fulfill({ json: { ok: true } });
+    }
+    return signedIn
+      ? route.fallback()
+      : route.fulfill({ status: 401, json: { message: 'Session requise.' } });
+  });
+
+  await page.goto(`/administration/demandes?reference=${id}`);
+  await expect(page.getByText('Article synthétique de recette')).toHaveCount(0);
+  expect(mock.references).toEqual([]);
+  await page.getByRole('link', { name: 'Se connecter', exact: true }).click();
+  await expect(page).toHaveURL(`/administration/connexion?reference=${id}`);
+  await page.getByLabel('Identifiant du compte').fill('recette');
+  await page.getByLabel('Mot de passe', { exact: true }).fill('motdepasse-recette');
+  await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
+  await expect(page).toHaveURL(`/administration/demandes?reference=${id}`);
+  await expect(page.getByRole('heading', { name: 'Article synthétique de recette' })).toBeVisible();
+  expect(mock.references).toContain(id);
+
+  await page.getByRole('link', { name: 'Toutes les commandes' }).click();
+  await expect(page).toHaveURL('/administration/demandes');
+  await expect(page.getByRole('heading', { name: 'Article synthétique de recette' })).toBeVisible();
+  expect(mock.references).toContain(null);
+
+  await page.goto('/administration/demandes?reference=33333333-3333-4333-8333-333333333334');
+  await expect(page.getByText('Cette demande est introuvable.')).toBeVisible();
 });

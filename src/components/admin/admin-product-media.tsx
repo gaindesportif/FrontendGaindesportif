@@ -259,7 +259,10 @@ export function AdminProductMedia({
       setBusy(false);
     }
   }
-  async function changeMedia(media: ProductMedia, values: { alt?: string; position?: number }) {
+  async function changeMedia(
+    media: ProductMedia,
+    values: { alt?: string; position?: number; view?: ProductMedia['view'] },
+  ) {
     setBusy(true);
     setError('');
     try {
@@ -296,12 +299,12 @@ export function AdminProductMedia({
         </span>
       </div>
       <p className={styles.subtitle}>
-        La première photo présente le produit dans la boutique et sa collection. Ajoutez les autres
-        vues dans sa galerie.
+        Choisissez une photo recto pour la couverture et une photo verso pour le flocage. Un maillot
+        seul, centré et sans marquage donne l’aperçu le plus lisible.
       </p>
       <p className={styles.hint}>
-        Ajoutez jusqu’à {maxImages} photos par produit, en une ou plusieurs sélections. Le produit
-        apparaît dans la boutique uniquement après sa publication.
+        Ajoutez des photos de détails ou du maillot porté en « Autre photo ». La galerie peut
+        contenir jusqu’à {maxImages} photos, recto et verso compris.
       </p>
       {product.status === 'published' && (
         <p className={styles.notice}>
@@ -324,7 +327,11 @@ export function AdminProductMedia({
               ? 'L’ajout de photos est indisponible tant que Cloudinary n’est pas configuré. Vous pouvez enregistrer le produit sans le publier.'
               : 'La disponibilité des médias n’a pas pu être vérifiée. Vous pouvez enregistrer le produit et réessayer plus tard.'}
           </p>
-          <button className={`${styles.secondary} button-fill`} onClick={() => void loadConfig()} disabled={busy}>
+          <button
+            className={`${styles.secondary} button-fill`}
+            onClick={() => void loadConfig()}
+            disabled={busy}
+          >
             Vérifier à nouveau
           </button>
         </div>
@@ -356,7 +363,11 @@ export function AdminProductMedia({
         <div className={styles.notice}>
           <p>Un envoi reste à vérifier. Il ne sera pas affiché en boutique avant confirmation.</p>
           <div className={styles.actions}>
-            <button className={`${styles.secondary} button-fill`} disabled={busy} onClick={retryConfirm}>
+            <button
+              className={`${styles.secondary} button-fill`}
+              disabled={busy}
+              onClick={retryConfirm}
+            >
               Vérifier cet envoi
             </button>
             <button className={styles.danger} disabled={busy} onClick={discardUpload}>
@@ -392,8 +403,32 @@ export function AdminProductMedia({
               )}
               <p className={styles.hint}>
                 {item.type === 'image' ? 'Photo' : 'Vidéo'} {index + 1}
-                {index === 0 && item.type === 'image' ? ' · couverture' : ''}
+                {item.view === 'front' ? ' · recto' : item.view === 'back' ? ' · verso' : ''}
               </p>
+              {item.type === 'image' && (
+                <div className={styles.field}>
+                  <label htmlFor={`view-${item.id}`}>Vue du produit</label>
+                  <select
+                    id={`view-${item.id}`}
+                    value={item.view ?? ''}
+                    disabled={busy}
+                    onChange={(event) =>
+                      void changeMedia(item, {
+                        view:
+                          event.target.value === 'front'
+                            ? 'front'
+                            : event.target.value === 'back'
+                              ? 'back'
+                              : null,
+                      })
+                    }
+                  >
+                    <option value="">Autre photo</option>
+                    <option value="front">Recto</option>
+                    <option value="back">Verso</option>
+                  </select>
+                </div>
+              )}
               <form onSubmit={(event) => saveAlt(event, item)} className={styles.field}>
                 <label htmlFor={`alt-${item.id}`}>Description du média</label>
                 <input
@@ -446,7 +481,11 @@ export function AdminProductMedia({
           <button className={styles.danger} onClick={deleteMedia} disabled={busy}>
             {busy ? 'Suppression…' : 'Confirmer le retrait'}
           </button>
-          <button className={`${styles.secondary} button-fill`} onClick={() => setRemove(null)} disabled={busy}>
+          <button
+            className={`${styles.secondary} button-fill`}
+            onClick={() => setRemove(null)}
+            disabled={busy}
+          >
             Annuler
           </button>
         </div>

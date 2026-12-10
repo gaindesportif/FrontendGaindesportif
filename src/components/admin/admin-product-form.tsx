@@ -21,6 +21,8 @@ type Fields = {
   colors: string[];
   previewColor?: string | null;
   flockingPriceXof?: number | null;
+  playerPriceXof?: number | null;
+  kidsEnabled?: boolean;
 };
 export function AdminProductForm({ id }: { id?: string }) {
   const router = useRouter();
@@ -98,7 +100,8 @@ export function AdminProductForm({ id }: { id?: string }) {
     const data = new FormData(event.currentTarget);
     const price = String(data.get('priceXof') || '').trim(),
       stock = String(data.get('stockQuantity') || '').trim(),
-      flockingPrice = String(data.get('flockingPriceXof') || '').trim();
+      flockingPrice = String(data.get('flockingPriceXof') || '').trim(),
+      playerPrice = String(data.get('playerPriceXof') || '').trim();
     const list = (key: string) => [
       ...new Set(
         String(data.get(key) || '')
@@ -119,6 +122,8 @@ export function AdminProductForm({ id }: { id?: string }) {
         ? {
             previewColor: String(data.get('previewColor') || '') || null,
             flockingPriceXof: flockingPrice ? Number(flockingPrice) : null,
+            playerPriceXof: playerPrice ? Number(playerPrice) : null,
+            kidsEnabled: data.has('kidsEnabled'),
           }
         : {}),
     };
@@ -136,7 +141,22 @@ export function AdminProductForm({ id }: { id?: string }) {
       setError('Choisissez une catégorie ou créez-en une.');
       return;
     }
+    if (
+      fields.playerPriceXof != null &&
+      (!fields.priceXof || fields.playerPriceXof <= fields.priceXof)
+    ) {
+      setError('Le prix Player doit être supérieur au prix Fan.');
+      return;
+    }
     if (action === 'preview') {
+      if (
+        category === 'maillots' &&
+        (product?.status !== 'published' || product?.category !== 'maillots') &&
+        !['front', 'back'].every((view) => product?.media.some((item) => item.view === view))
+      ) {
+        setError('Dans Photos du produit, désignez un recto et un verso avant de publier.');
+        return;
+      }
       if (
         !product ||
         !fields.priceXof ||
@@ -307,7 +327,9 @@ export function AdminProductForm({ id }: { id?: string }) {
                     </button>
                   </div>
                   <div className={styles.field}>
-                    <label htmlFor="product-price">Prix en F CFA (XOF)</label>
+                    <label htmlFor="product-price">
+                      {category === 'maillots' ? 'Prix Fan (F CFA)' : 'Prix en F CFA (XOF)'}
+                    </label>
                     <input
                       id="product-price"
                       name="priceXof"
@@ -364,6 +386,33 @@ export function AdminProductForm({ id }: { id?: string }) {
                     </p>
                   </div>
                   {category === 'maillots' && (
+                    <>
+                      <div className={styles.field}>
+                        <label htmlFor="player-price">Prix Player (F CFA)</label>
+                        <input
+                          id="player-price"
+                          name="playerPriceXof"
+                          type="number"
+                          min={1}
+                          max={2147483647}
+                          step={1}
+                          defaultValue={product?.playerPriceXof ?? ''}
+                        />
+                        <p className={styles.hint}>
+                          Laissez vide si la version Player n’est pas proposée.
+                        </p>
+                      </div>
+                      <label className={styles.optionCheck}>
+                        <input
+                          type="checkbox"
+                          name="kidsEnabled"
+                          defaultChecked={product?.kidsEnabled}
+                        />
+                        Proposer les tailles enfant de 2 à 12 ans
+                      </label>
+                    </>
+                  )}
+                  {category === 'maillots' && (
                     <div className={styles.field}>
                       <label htmlFor="flocking-price">Prix du flocage (F CFA)</label>
                       <input
@@ -385,7 +434,7 @@ export function AdminProductForm({ id }: { id?: string }) {
                   {category === 'maillots' && (
                     <div className={styles.field}>
                       <label htmlFor="preview-color">
-                        Couleur réelle du maillot pour l’aperçu 3D
+                        Couleur de fond du maillot pour le flocage
                       </label>
                       <select
                         id="preview-color"
@@ -398,9 +447,7 @@ export function AdminProductForm({ id }: { id?: string }) {
                         ))}
                       </select>
                       <p className={styles.hint}>
-                        Renseignez-la quand la fiche indique seulement « Originale ». Une couleur
-                        précise choisie par le client dans les variantes du produit reste
-                        prioritaire.
+                        Elle aide à garder le nom et le numéro lisibles sur la photo du verso.
                       </p>
                     </div>
                   )}

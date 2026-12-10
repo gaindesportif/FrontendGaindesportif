@@ -1,4 +1,5 @@
 'use client';
+import { CUSTOMER_PASSWORD_MIN_LENGTH } from '@/lib/customer-client';
 import { PasswordInput } from '../password-input';
 import styles from './account.module.css';
 
@@ -6,7 +7,7 @@ export function PasswordField({
   id,
   label,
   autoComplete = 'new-password',
-  minimum = 12,
+  minimum = CUSTOMER_PASSWORD_MIN_LENGTH,
   hint = true,
 }: {
   id: string;

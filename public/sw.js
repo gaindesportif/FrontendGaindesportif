@@ -48,11 +48,18 @@ self.addEventListener('push', (event) => {
   } catch {
     return;
   }
-  if (typeof notice?.title !== 'string' || !/^\/media\/[a-z0-9-]{1,200}$/.test(notice.path)) return;
+  const order = notice?.path === '/administration/demandes';
+  if (
+    typeof notice?.title !== 'string' ||
+    (!order && !/^\/media\/[a-z0-9-]{1,200}$/.test(notice.path))
+  )
+    return;
   event.waitUntil(
-    self.registration.showNotification(notice.title, {
-      body: 'Nouvel article de Gaindé Media',
-      tag: notice.path,
+    self.registration.showNotification(order ? 'Nouvelle demande boutique' : notice.title, {
+      body: order
+        ? 'Consultez les commandes dans votre espace de gestion.'
+        : 'Nouvel article de Gaindé Media',
+      ...(order ? {} : { tag: notice.path }),
       silent: false,
       icon: '/icons/icon-192.png',
       data: { path: notice.path },
@@ -62,7 +69,12 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   const path = event.notification.data?.path;
-  if (path !== '/media' && !/^\/media\/[a-z0-9-]{1,200}$/.test(path)) return;
+  if (
+    path !== '/media' &&
+    path !== '/administration/demandes' &&
+    !/^\/media\/[a-z0-9-]{1,200}$/.test(path)
+  )
+    return;
   event.notification.close();
   event.waitUntil(
     (async () => {

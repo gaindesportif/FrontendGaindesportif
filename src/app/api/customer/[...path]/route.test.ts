@@ -9,6 +9,7 @@ const user = {
   createdAt: '2026-10-21T00:00:00Z',
   emailVerifiedAt: null,
 };
+const contact = { phone: '77 000 00 00', region: 'Dakar', locality: 'Quartier test' };
 const password = 'phrase-secrete-synthetique-uniquement';
 const code = 'C'.repeat(43);
 const context = (path: string) => ({ params: Promise.resolve({ path: path.split('/') }) });
@@ -94,7 +95,13 @@ describe('BFF client, protections et projection', () => {
       req(
         'auth/register',
         'POST',
-        { email: ' CLIENT@EXAMPLE.TEST ', displayName: 'Client recette', password, consent: true },
+        {
+          email: ' CLIENT@EXAMPLE.TEST ',
+          displayName: 'Client recette',
+          password,
+          consent: true,
+          ...contact,
+        },
         own,
       ),
       context('auth/register'),
@@ -206,7 +213,7 @@ describe('BFF client, protections et projection', () => {
     expect((await GET(req('history', 'GET', undefined, own), context('history'))).status).toBe(503);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ secret: 'private-error' }, 401)));
     const result = await PATCH(
-      req('profile', 'PATCH', { displayName: 'Nouveau nom' }, own),
+      req('profile', 'PATCH', { displayName: 'Nouveau nom', ...contact }, own),
       context('profile'),
     );
     expect(result.status).toBe(401);

@@ -41,6 +41,7 @@ export const publicMediaSchema = z.object({
   url: cloudinaryUrl,
   alt: z.string().max(500),
   position: z.number().int().nonnegative(),
+  view: z.enum(['front', 'back']).nullish(),
 });
 
 // La projection exclut les identifiants Cloudinary internes et les champs d'administration.
@@ -61,6 +62,8 @@ export const publicProductSchema = z.object({
   colors: z.array(z.string().min(1).max(60)).max(30),
   previewColor: z.string().min(1).max(40).nullish(),
   flockingPriceXof: z.number().int().positive().nullish(),
+  playerPriceXof: z.number().int().positive().nullish(),
+  kidsEnabled: z.boolean().optional(),
   availability: z.enum(['on_request', 'available', 'unavailable']),
   status: z.literal('published'),
   media: z

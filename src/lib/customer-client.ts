@@ -1,5 +1,8 @@
 import { z } from 'zod';
+import { orderDetailsSchema, orderStatusSchema } from './boutique-order';
 import { publicProductSchema } from '@/lib/catalogue';
+
+export const CUSTOMER_PASSWORD_MIN_LENGTH = 6;
 
 export const customerConfigSchema = z.object({ emailEnabled: z.boolean() });
 export const customerUserSchema = z.object({
@@ -7,6 +10,9 @@ export const customerUserSchema = z.object({
   email: z.email().max(254),
   displayName: z.string().min(1).max(100),
   createdAt: z.iso.datetime({ offset: true }),
+  phone: z.string().nullish(),
+  region: z.string().nullish(),
+  locality: z.string().nullish(),
   emailVerifiedAt: z.iso.datetime({ offset: true }).nullable().default(null),
 });
 export const customerWishlistSchema = z.object({ items: z.array(publicProductSchema).max(100) });
@@ -29,9 +35,8 @@ export const customerRequestsSchema = z.object({
         size: z.string().max(60).nullable(),
         color: z.string().max(60).nullable(),
         createdAt: z.iso.datetime({ offset: true }),
-        processingStatus: z
-          .enum(['prepared', 'received', 'shipped', 'delivered', 'cancelled'])
-          .default('prepared'),
+        orderDetails: orderDetailsSchema.nullish(),
+        processingStatus: orderStatusSchema.default('prepared'),
         statusUpdatedAt: z.iso.datetime({ offset: true }).nullable().default(null),
       }),
     )
@@ -139,7 +144,9 @@ export function safeCustomerReturn(value: string | null): string {
 
 export const requestStatusLabels = {
   prepared: 'Demande préparée',
-  received: 'Demande reçue',
+  received: 'Commande confirmée',
+  preparing: 'En préparation',
+  ready: 'Prête au retrait',
   shipped: 'Produit expédié',
   delivered: 'Produit livré',
   cancelled: 'Demande annulée',
