@@ -1,7 +1,7 @@
 import { test, expect, type Page } from './fixtures';
 import AxeBuilder from '@axe-core/playwright';
 const id = '33333333-3333-4333-8333-333333333333';
-async function setup(page: Page, mailConfigured = true, image?: string) {
+async function setup(page: Page, mailConfigured = true, image?: string, flockingName?: string) {
   let status = 'prepared',
     version = 0;
   let unavailable = false;
@@ -50,6 +50,21 @@ async function setup(page: Page, mailConfigured = true, image?: string) {
                 id,
                 productName: 'Article synthétique de recette',
                 image: image ?? null,
+                ...(flockingName
+                  ? {
+                      orderDetails: {
+                        fulfillment: 'pickup',
+                        image: image ?? null,
+                        backImage: null,
+                        flocking: {
+                          name: flockingName,
+                          number: '07',
+                          namePosition: { x: 50, y: 35 },
+                          numberPosition: { x: 50, y: 56 },
+                        },
+                      },
+                    }
+                  : {}),
                 quantity: 1,
                 priceXof: 1000,
                 size: null,
@@ -118,7 +133,7 @@ test('demandes : le fournisseur reçoit un lien de photo sans les données du cl
   await context.route(photo, (route) =>
     route.fulfill({ path: 'public/images/senegal-vert.webp', contentType: 'image/webp' }),
   );
-  await setup(page, true, photo);
+  await setup(page, true, photo, 'sidy Ndiaye');
   await page.goto('/administration/demandes');
   const card = page.getByRole('article').filter({
     has: page.getByRole('heading', { name: 'Article synthétique de recette' }),
@@ -137,6 +152,8 @@ test('demandes : le fournisseur reçoit un lien de photo sans les données du cl
   await photoPage.close();
   const content = await dialog.getByLabel('Informations de préparation').inputValue();
   expect(content).toContain(`Voir l’image de l’article\n${photo}`);
+  expect(content).toContain('Nom : sidy Ndiaye');
+  expect(content).toContain('Numéro : 07');
   expect(content).not.toContain('client@example.test');
   expect(content).not.toContain(id);
   expect(content).not.toContain('CFA');

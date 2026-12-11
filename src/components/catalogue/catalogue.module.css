@@ -988,7 +988,7 @@
   .printLayer[data-name='true'] {
     font-size: clamp(0.7rem, 5.8cqw, 2.2rem);
     letter-spacing: -0.015em;
-    text-transform: uppercase;
+    text-transform: none;
     overflow-wrap: anywhere;
   }
   .printPhoto[data-light='true'] .printLayer {

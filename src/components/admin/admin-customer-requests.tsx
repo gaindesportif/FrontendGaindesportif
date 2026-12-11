@@ -117,7 +117,7 @@ function supplierShare(
     ...(flocking
       ? [
           'Avec flocage',
-          `Nom : ${flocking.name.toUpperCase()}`,
+          `Nom : ${flocking.name}`,
           `Numéro : ${flocking.number}`,
           ...(flocking.inkColor
             ? [`Couleur du flocage : ${flockingInks[flocking.inkColor].label}`]

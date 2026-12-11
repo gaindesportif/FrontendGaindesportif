@@ -571,6 +571,7 @@ function ProductRequest({ product }: { product: PublicProduct }) {
                     required
                     maxLength={24}
                     autoComplete="off"
+                    autoCapitalize="none"
                     value={flocking.name}
                     onChange={(event) =>
                       setFlocking((previous) => ({ ...previous, name: event.target.value }))

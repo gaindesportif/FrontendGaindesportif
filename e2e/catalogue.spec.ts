@@ -424,7 +424,9 @@ test('fiche maillot : Player, enfant, flocage sur la photo et demande durable', 
   await expect(editor.getByRole('img', { name: 'Verso du maillot' })).toBeInViewport({
     ratio: 0.95,
   });
-  await page.getByLabel('Nom à floquer').fill('Ndiaye');
+  const nameInput = page.getByLabel('Nom à floquer');
+  await expect(nameInput).toHaveAttribute('autocapitalize', 'none');
+  await nameInput.fill('sidy Ndiaye');
   await page.getByLabel('Numéro', { exact: true }).fill('07');
   await expect(page.getByRole('img', { name: 'Verso du maillot' })).toHaveAttribute(
     'src',
@@ -432,6 +434,8 @@ test('fiche maillot : Player, enfant, flocage sur la photo et demande durable', 
   );
   const number = page.getByRole('button', { name: 'Position du numéro' });
   const name = page.getByRole('button', { name: 'Position du nom' });
+  await expect(name).toHaveText('sidy Ndiaye');
+  await expect(name).toHaveCSS('text-transform', 'none');
   const inks = page.getByRole('group', { name: 'Couleur du flocage' });
   await expect(inks.getByRole('radio', { name: 'Blanc' })).toBeChecked();
   await inks.getByRole('radio', { name: 'Doré' }).check();
@@ -469,7 +473,7 @@ test('fiche maillot : Player, enfant, flocage sur la photo et demande durable', 
   expect(await name.getAttribute('style')).toBe(namePosition);
   await editor.getByRole('button', { name: 'Appliquer le flocage' }).click();
   await expect(editor).toBeHidden();
-  await expect(page.getByRole('button', { name: /Modifier · Ndiaye · N° 07/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Modifier · sidy Ndiaye · N° 07/ })).toBeVisible();
   await expect(page.locator('canvas')).toHaveCount(0);
   await expect(page.getByText(/Sous-total produits/)).toHaveText(/17\s000 F CFA/);
   const order = page.getByTestId('product-whatsapp');
@@ -483,14 +487,14 @@ test('fiche maillot : Player, enfant, flocage sur la photo et demande durable', 
     age: 12,
     edition: 'player',
     fulfillment: 'delivery',
-    flocking: { name: 'Ndiaye', number: '07', inkColor: 'rouge' },
+    flocking: { name: 'sidy Ndiaye', number: '07', inkColor: 'rouge' },
   });
   expect(attempts[1]).not.toHaveProperty('priceXof');
   const message = new URL((await whatsapp.getAttribute('href'))!).searchParams.get('text');
   expect(message).toContain('Taille enfant : 12 ans');
   expect(message).toContain('Livraison à Quartier de recette, Dakar');
   expect(message).toContain(deliveryTime);
-  expect(message).toContain('N° 07');
+  expect(message).toContain('Flocage : sidy Ndiaye · N° 07');
   expect(message).toContain('Couleur du flocage : Rouge');
 });
 
