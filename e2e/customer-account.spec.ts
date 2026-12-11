@@ -629,10 +629,14 @@ test('compte : la remise ouvre la notation et l’acheteur peut modifier son avi
   await comment.fill('Premier avis de recette.');
   await dialog.getByRole('button', { name: 'Publier mon avis' }).click();
   await expect(dialog.getByRole('alert')).toContainText('Réessayez');
+  await expect(page.getByText('Merci pour votre avis !')).toHaveCount(0);
   await expect(comment).toHaveValue('Premier avis de recette.');
   failSave = false;
   await dialog.getByRole('button', { name: 'Publier mon avis' }).click();
   await expect(dialog).toBeHidden();
+  const feedback = page.getByRole('status').filter({ hasText: 'Merci pour votre avis !' });
+  await expect(feedback).toBeInViewport({ ratio: 1 });
+  await expect(feedback).toContainText('Votre avis a été publié.');
   const edit = page.getByRole('button', { name: 'Modifier mon avis' });
   await edit.click();
   await expect(dialog.getByRole('radio', { name: '4 étoiles' })).toBeChecked();
@@ -641,7 +645,8 @@ test('compte : la remise ouvre la notation et l’acheteur peut modifier son avi
   await comment.fill('Avis de recette mis à jour.');
   await dialog.getByRole('button', { name: 'Enregistrer mon avis' }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText('Votre avis a été mis à jour.')).toBeVisible();
+  await expect(feedback).toBeInViewport({ ratio: 1 });
+  await expect(feedback).toContainText('Votre avis a été mis à jour.');
   expect(saved).toEqual({ rating: 5, comment: 'Avis de recette mis à jour.' });
 });
 

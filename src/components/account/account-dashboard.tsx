@@ -9,7 +9,9 @@ import { ArrowRight, Heart, History, LogOut, MessageCircle, RefreshCw, Trash2 } 
 import { CatalogueImage } from '@/components/catalogue/catalogue-image';
 import {
   OrderReviewDialog,
+  ReviewSavedNotice,
   type OrderReviewTarget,
+  type ReviewSaveResult,
 } from '@/components/catalogue/product-review-form';
 import { formatXof, type PublicProduct } from '@/lib/catalogue';
 import {
@@ -311,7 +313,7 @@ function WhatsappRequests({
   const [pending, setPending] = useState(false);
   const [actionError, setActionError] = useState('');
   const [reviewTarget, setReviewTarget] = useState<OrderReviewTarget | null>(null);
-  const [reviewNotice, setReviewNotice] = useState('');
+  const [savedReview, setSavedReview] = useState<ReviewSaveResult | null>(null);
   useEffect(() => {
     if (!data || loading || reviewTarget) return;
     const candidates = data.items.flatMap(({ productName, reviewTarget: review }) =>
@@ -381,11 +383,7 @@ function WhatsappRequests({
           {actionError}
         </p>
       )}
-      {reviewNotice && (
-        <p className={styles.notice} role="status">
-          {reviewNotice}
-        </p>
-      )}
+      <ReviewSavedNotice result={savedReview} onDismiss={() => setSavedReview(null)} />
       {error && data && (
         <p className={styles.notice} role="status">
           La mise à jour a échoué. Les dernières étapes connues restent affichées.
@@ -488,7 +486,7 @@ function WhatsappRequests({
                         aria-haspopup="dialog"
                         onClick={() => {
                           reviewPrompts.current.add(`${userId}:${review.productId}`);
-                          setReviewNotice('');
+                          setSavedReview(null);
                           setReviewTarget({
                             productId: review.productId,
                             productName: item.productName,
@@ -511,7 +509,7 @@ function WhatsappRequests({
         onClose={() => setReviewTarget(null)}
         onSaved={(edited) => {
           setReviewTarget((current) => (current === reviewTarget ? null : current));
-          setReviewNotice(edited ? 'Votre avis a été mis à jour.' : 'Votre avis a été publié.');
+          setSavedReview(edited ? 'updated' : 'published');
           reload();
         }}
       />

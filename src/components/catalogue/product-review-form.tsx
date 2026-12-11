@@ -1,6 +1,6 @@
 'use client';
 
-import { Star } from 'lucide-react';
+import { CircleCheck, Star, X } from 'lucide-react';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { Dialog } from '@/components/dialog';
 import { customerError, customerFetch, ownReviewSchema } from '@/lib/customer-client';
@@ -8,6 +8,36 @@ import { useCatalogueResource } from './use-catalogue-resource';
 import styles from './catalogue.module.css';
 
 type Review = { rating: number; comment: string };
+export type ReviewSaveResult = 'published' | 'updated';
+
+export function ReviewSavedNotice({
+  result,
+  onDismiss,
+}: {
+  result: ReviewSaveResult | null;
+  onDismiss: () => void;
+}) {
+  return (
+    <div className={styles.reviewNotice} data-visible={result !== null}>
+      {result && <CircleCheck size={22} aria-hidden="true" />}
+      <p role="status">
+        {result && (
+          <>
+            <strong>Merci pour votre avis !</strong>
+            <span>
+              {result === 'updated' ? 'Votre avis a été mis à jour.' : 'Votre avis a été publié.'}
+            </span>
+          </>
+        )}
+      </p>
+      {result && (
+        <button type="button" aria-label="Fermer le message de confirmation" onClick={onDismiss}>
+          <X size={18} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+}
 
 export function ProductReviewForm({
   productId,

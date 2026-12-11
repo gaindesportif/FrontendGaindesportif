@@ -6,7 +6,7 @@ import { Dialog } from '@/components/dialog';
 import { reviewsSchema } from '@/lib/boutique-order';
 import type { PublicProduct } from '@/lib/catalogue';
 import { useCatalogueResource } from './use-catalogue-resource';
-import { ProductReviewForm } from './product-review-form';
+import { ProductReviewForm, ReviewSavedNotice, type ReviewSaveResult } from './product-review-form';
 import { ProductRating, ReviewStars } from './product-rating';
 import styles from './catalogue.module.css';
 
@@ -22,7 +22,7 @@ export function ProductReviews({
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(initiallyOpen);
   const [requested, setRequested] = useState(initiallyOpen);
-  const [notice, setNotice] = useState('');
+  const [savedReview, setSavedReview] = useState<ReviewSaveResult | null>(null);
   const { resource, retry } = useCatalogueResource(
     `/api/catalogue/${encodeURIComponent(product.slug)}/reviews`,
     reviewsSchema.parse,
@@ -43,7 +43,7 @@ export function ProductReviews({
         aria-haspopup="dialog"
         aria-controls="product-reviews"
         onClick={() => {
-          setNotice('');
+          setSavedReview(null);
           if (requested) retry();
           setRequested(true);
           setOpen(true);
@@ -55,9 +55,7 @@ export function ProductReviews({
         />
         <span className={styles.reviewLinkText}>Voir les avis</span>
       </button>
-      <p className={styles.reviewNotice} role="status">
-        {notice}
-      </p>
+      <ReviewSavedNotice result={savedReview} onDismiss={() => setSavedReview(null)} />
       <Dialog
         id="product-reviews"
         className={styles.reviews}
@@ -117,7 +115,7 @@ export function ProductReviews({
                 onSaved={(edited) => {
                   retry();
                   close();
-                  setNotice(edited ? 'Votre avis a été mis à jour.' : 'Votre avis a été publié.');
+                  setSavedReview(edited ? 'updated' : 'published');
                 }}
               />
             </details>

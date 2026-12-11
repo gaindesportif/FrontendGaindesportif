@@ -333,8 +333,12 @@ test('fiche : avis nominatifs et fermeture après enregistrement réussi', async
   await dialog.getByLabel('Commentaire public (facultatif)').fill('Avis de recette synthétique.');
   await dialog.getByRole('button', { name: 'Publier mon avis' }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText('Votre avis a été publié.')).toBeVisible();
+  const feedback = page.getByRole('status').filter({ hasText: 'Merci pour votre avis !' });
+  await expect(feedback).toBeInViewport({ ratio: 1 });
+  await expect(feedback).toContainText('Votre avis a été publié.');
   await expect(trigger).toHaveAccessibleDescription(/5\/5.*1 avis/);
+  await page.getByRole('button', { name: 'Fermer le message de confirmation' }).press('Enter');
+  await expect(feedback).toHaveCount(0);
   await trigger.click();
   await expect(dialog.getByRole('listitem')).toContainText('Avis de recette synthétique.');
   await expect(dialog.getByRole('listitem').getByText(fixtureCustomer.displayName)).toBeVisible();
@@ -345,11 +349,13 @@ test('fiche : avis nominatifs et fermeture après enregistrement réussi', async
   failSave = true;
   await dialog.getByRole('button', { name: 'Enregistrer mon avis' }).click();
   await expect(dialog.getByRole('alert')).toContainText('Service indisponible');
+  await expect(page.getByText('Merci pour votre avis !')).toHaveCount(0);
   await expect(comment).toHaveValue('Avis modifié.');
   failSave = false;
   await dialog.getByRole('button', { name: 'Enregistrer mon avis' }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText('Votre avis a été mis à jour.')).toBeVisible();
+  await expect(feedback).toBeInViewport({ ratio: 1 });
+  await expect(feedback).toContainText('Votre avis a été mis à jour.');
   await expect(trigger).toHaveAccessibleDescription(/4\/5.*1 avis/);
 });
 

@@ -1124,9 +1124,47 @@
   .reviewList time {
     font-size: 0.8rem;
   }
-  .reviewNotice:not(:empty) {
-    margin-top: 0.35rem;
-    font-size: 0.9rem;
+  .reviewNotice {
+    position: fixed;
+    z-index: 80;
+    inset-inline: 1rem;
+    bottom: max(1rem, env(safe-area-inset-bottom));
+    width: min(29rem, calc(100% - 2rem));
+    margin-inline: auto;
+    pointer-events: none;
+  }
+  .reviewNotice[data-visible='true'] {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 0.9rem;
+    background: #f3faf4;
+    color: #123b2c;
+    border: 1px solid #b5cbbd;
+    border-radius: 0.75rem;
+    box-shadow: 0 8px 28px #123b2c26;
+    pointer-events: auto;
+  }
+  .reviewNotice p {
+    margin: 0;
+  }
+  .reviewNotice strong,
+  .reviewNotice span {
+    display: block;
+  }
+  .reviewNotice span {
+    font-size: 0.88rem;
+  }
+  .reviewNotice button {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 0.45rem;
+  }
+  .reviewNotice button:is(:hover, :focus-visible) {
+    background: #e2eee5;
   }
   .reviewForm {
     margin-top: 1rem;
