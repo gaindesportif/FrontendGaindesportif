@@ -22,6 +22,12 @@ export const customerHistorySchema = z.object({
     .max(100),
   enabled: z.boolean(),
 });
+export const ownReviewSchema = z.object({
+  eligible: z.boolean(),
+  review: z
+    .object({ rating: z.number().int().min(1).max(5), comment: z.string().max(1000) })
+    .nullable(),
+});
 export const customerRequestsSchema = z.object({
   items: z
     .array(
@@ -38,6 +44,7 @@ export const customerRequestsSchema = z.object({
         orderDetails: orderDetailsSchema.nullish(),
         processingStatus: orderStatusSchema.default('prepared'),
         statusUpdatedAt: z.iso.datetime({ offset: true }).nullable().default(null),
+        reviewTarget: z.object({ productId: z.uuid(), hasReview: z.boolean() }).nullish(),
       }),
     )
     .max(100),

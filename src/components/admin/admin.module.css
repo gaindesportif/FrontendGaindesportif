@@ -124,6 +124,27 @@
     font-size: 12px;
     line-height: 1.6;
   }
+  .flockingColorField {
+    align-content: start;
+  }
+  .flockingColorSuggestion {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--ink);
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .flockingColorSample {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid #a9b7a9;
+    border-radius: 7px;
+    font-size: 14px;
+    font-weight: 800;
+  }
   .button,
   .secondary,
   .danger {
@@ -589,6 +610,9 @@
   .orderPhoto img {
     object-fit: contain;
   }
+  a.orderPhoto:hover {
+    box-shadow: 0 0 0 2px var(--accent);
+  }
   .orderColumns h3 {
     font-weight: 750;
     color: #355744;
@@ -648,6 +672,29 @@
     background: #f2f4ec;
     padding: 0.75rem;
     border-radius: 0.55rem;
+  }
+  dialog.supplierDialog {
+    inset: 0;
+    margin: auto;
+  }
+  .supplierPhotos {
+    display: grid;
+    gap: 0.35rem;
+    margin: 0.75rem 0;
+  }
+  .supplierPhotos li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+  }
+  .supplierPhotos a {
+    padding-block: 0.35rem;
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  .supplierDialog .actions {
+    margin-top: 0.75rem;
   }
   @media (max-width: 600px) {
     .orderColumns {

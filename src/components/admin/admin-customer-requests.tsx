@@ -15,6 +15,7 @@ import {
   type OrderStatus,
 } from '@/lib/boutique-order';
 import { adminFetch, adminError, formatAdminPrice } from '@/lib/admin-client';
+import { publicMediaSchema } from '@/lib/catalogue';
 import { requestStatusLabels } from '@/lib/customer-client';
 import styles from './admin.module.css';
 
@@ -43,6 +44,8 @@ type Entry = {
   account: Contact & { emailVerifiedAt: string | null };
 };
 type Result = { items: Entry[]; total: number; page: number; mailConfigured: boolean };
+type SupplierPhoto = { label: string; downloadLabel: string; url: string; public: boolean };
+type SupplierShare = { text: string; photos: SupplierPhoto[] };
 const legacyTransitions: Record<OrderStatus, OrderStatus[]> = {
   prepared: ['received', 'cancelled'],
   received: ['shipped', 'delivered', 'cancelled'],
@@ -77,10 +80,30 @@ function transitions(entry: Entry): readonly OrderStatus[] {
   return index >= 0 && next ? [next.id, 'cancelled'] : [];
 }
 
-function supplierText(entry: Entry, image: string | null) {
+function photoUrl(value: string | null | undefined) {
+  if (!value) return null;
+  try {
+    const result = publicMediaSchema.shape.url.safeParse(value);
+    return result.success ? result.data : null;
+  } catch {
+    return null;
+  }
+}
+
+function supplierShare(
+  entry: Entry,
+  image: string | null,
+  backImage: string | null,
+): SupplierShare {
   const { orderDetails: details } = entry;
   const flocking = details?.flocking;
-  return [
+  const photos = [
+    { label: 'Voir l’image de l’article', downloadLabel: 'Télécharger le recto', url: image },
+    { label: 'Voir le verso', downloadLabel: 'Télécharger le verso', url: backImage },
+  ].flatMap(({ label, downloadLabel, url }) =>
+    url ? [{ label, downloadLabel, url, public: url.startsWith('https:') }] : [],
+  );
+  const text = [
     'Préparation article · Gaindé Sportif',
     `Article : ${entry.productName}`,
     `Quantité : ${entry.quantity}`,
@@ -91,7 +114,6 @@ function supplierText(entry: Entry, image: string | null) {
         ? [`Taille : ${entry.size}`]
         : []),
     ...(entry.color ? [`Couleur : ${entry.color}`] : []),
-    ...(image ? [`Photo de l’article : ${image}`] : []),
     ...(flocking
       ? [
           'Avec flocage',
@@ -102,10 +124,11 @@ function supplierText(entry: Entry, image: string | null) {
             : []),
           `Position du nom (depuis gauche et haut) : ${flocking.namePosition.x} %, ${flocking.namePosition.y} %`,
           `Position du numéro (depuis gauche et haut) : ${flocking.numberPosition.x} %, ${flocking.numberPosition.y} %`,
-          ...(details?.backImage ? [`Photo du verso : ${details.backImage}`] : []),
         ]
       : [details ? 'Sans flocage' : 'Flocage à vérifier avant préparation']),
+    ...photos.flatMap(({ label, url, public: isPublic }) => (isPublic ? ['', label, url] : [])),
   ].join('\n');
+  return { text, photos };
 }
 
 function OrderCard({
@@ -115,11 +138,12 @@ function OrderCard({
 }: {
   entry: Entry;
   onChange: (status: OrderStatus) => void;
-  onShare: (text: string) => void;
+  onShare: (share: SupplierShare) => void;
 }) {
   const order = entry.orderDetails;
   const client = order?.contact ?? entry.account;
-  const image = order?.image ?? entry.image;
+  const image = photoUrl(order?.image) ?? photoUrl(entry.image);
+  const backImage = photoUrl(order?.backImage);
   const phone = client.phone && /^\+[1-9]\d{7,14}$/.test(client.phone) ? client.phone : null;
   const fulfillment =
     order?.fulfillment === 'delivery'
@@ -128,8 +152,8 @@ function OrderCard({
         ? 'Retrait'
         : 'À convenir';
   const label =
-    orderSteps(order?.fulfillment ?? 'delivery').find((step) => step.id === entry.processingStatus)
-      ?.label ?? requestStatusLabels[entry.processingStatus];
+    orderSteps(order?.fulfillment).find((step) => step.id === entry.processingStatus)?.label ??
+    requestStatusLabels[entry.processingStatus];
   return (
     <article className={styles.orderCard}>
       <header className={styles.orderHead}>
@@ -149,13 +173,21 @@ function OrderCard({
       </header>
       <div className={styles.orderColumns}>
         <section className={styles.orderProduct} aria-label="Article commandé">
-          <div className={styles.orderPhoto}>
-            {image ? (
+          {image ? (
+            <a
+              className={styles.orderPhoto}
+              href={image}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Voir l’image de l’article"
+            >
               <Image src={image} alt={entry.productName} fill unoptimized sizes="120px" />
-            ) : (
+            </a>
+          ) : (
+            <div className={styles.orderPhoto}>
               <Camera size={27} aria-label="Photo indisponible" />
-            )}
-          </div>
+            </div>
+          )}
           <div>
             <h3>Article</h3>
             <p>
@@ -210,11 +242,11 @@ function OrderCard({
           )}
         </section>
       </div>
-      {order?.flocking && order.backImage && (
+      {order?.flocking && backImage && (
         <details className={styles.orderFlocking}>
           <summary>Voir le flocage sur le verso</summary>
           <FlockingPhoto
-            url={order.backImage}
+            url={backImage}
             value={order.flocking}
             light={usesLightFlocking(
               order.flockingPreviewColor ?? (entry.productPreviewColor || entry.color),
@@ -222,7 +254,9 @@ function OrderCard({
           />
         </details>
       )}
-      {order && <OrderProgress status={entry.processingStatus} fulfillment={order.fulfillment} />}
+      {entry.processingStatus !== 'cancelled' && (
+        <OrderProgress status={entry.processingStatus} fulfillment={order?.fulfillment} />
+      )}
       <p className={styles.orderReference}>Référence {entry.id}</p>
       {notifications[entry.notificationStatus] && (
         <p className={styles.hint}>{notifications[entry.notificationStatus]}</p>
@@ -231,7 +265,7 @@ function OrderCard({
         <button
           className={`${styles.secondary} button-fill`}
           type="button"
-          onClick={() => onShare(supplierText(entry, image))}
+          onClick={() => onShare(supplierShare(entry, image, backImage))}
         >
           <Share2 size={16} aria-hidden="true" /> Partager avec le fournisseur
         </button>
@@ -260,7 +294,7 @@ export function AdminCustomerRequests({ reference }: { reference?: string }) {
   const [loadError, setLoadError] = useState('');
   const [notice, setNotice] = useState('');
   const [pending, setPending] = useState(false);
-  const [share, setShare] = useState<string | null>(null);
+  const [share, setShare] = useState<SupplierShare | null>(null);
   const [shareNotice, setShareNotice] = useState('');
   const [choice, setChoice] = useState<{ entry: Entry; status: OrderStatus } | null>(null);
   useEffect(() => {
@@ -298,7 +332,7 @@ export function AdminCustomerRequests({ reference }: { reference?: string }) {
   async function copySupplier() {
     if (!share) return;
     try {
-      await navigator.clipboard.writeText(share);
+      await navigator.clipboard.writeText(share.text);
       setShareNotice('Fiche fournisseur copiée.');
     } catch {
       setShareNotice('Sélectionnez le texte pour le copier.');
@@ -311,7 +345,7 @@ export function AdminCustomerRequests({ reference }: { reference?: string }) {
       return;
     }
     try {
-      await navigator.share({ text: share });
+      await navigator.share({ text: share.text });
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') return;
       await copySupplier();
@@ -405,8 +439,8 @@ export function AdminCustomerRequests({ reference }: { reference?: string }) {
         <OrderCard
           key={entry.id}
           entry={entry}
-          onShare={(text) => {
-            setShare(text);
+          onShare={(supplier) => {
+            setShare(supplier);
             setShareNotice('');
           }}
           onChange={(status) => {
@@ -438,12 +472,38 @@ export function AdminCustomerRequests({ reference }: { reference?: string }) {
           </button>
         </div>
       )}
-      <Dialog open={!!share} onClose={() => setShare(null)} title="Partager avec le fournisseur">
+      <Dialog
+        open={!!share}
+        onClose={() => setShare(null)}
+        title="Partager avec le fournisseur"
+        className={styles.supplierDialog}
+      >
         <h2>Fiche fournisseur</h2>
         <label className={styles.field}>
           Informations de préparation
-          <textarea className={styles.supplierText} readOnly rows={9} value={share ?? ''} />
+          <textarea className={styles.supplierText} readOnly rows={9} value={share?.text ?? ''} />
         </label>
+        {!!share?.photos.length && (
+          <ul className={styles.supplierPhotos}>
+            {share.photos.map(({ label, downloadLabel, url, public: isPublic }) => (
+              <li key={label}>
+                <a href={url} target="_blank" rel="noopener noreferrer">
+                  {label}
+                </a>
+                {!isPublic && (
+                  <a href={url} download>
+                    {downloadLabel}
+                  </a>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {share?.photos.some((photo) => !photo.public) && (
+          <p className={styles.hint}>
+            Téléchargez les photos locales pour les joindre au message WhatsApp.
+          </p>
+        )}
         <div className={styles.actions}>
           <button
             className={`${styles.secondary} button-fill`}

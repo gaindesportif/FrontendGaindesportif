@@ -261,6 +261,50 @@
     letter-spacing: -0.02em;
     margin-bottom: 14px;
   }
+  .orderCard {
+    background: #fffdf7;
+    border-radius: 16px;
+  }
+  .orderHeader,
+  .orderFooter {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: start;
+    gap: 12px;
+  }
+  .orderHeader {
+    margin-bottom: 12px;
+  }
+  .orderHeader h3 {
+    font:
+      600 clamp(23px, 3vw, 31px)/1.16 var(--font-title),
+      sans-serif;
+    letter-spacing: -0.02em;
+  }
+  .orderStatus {
+    display: inline-block;
+    border-radius: 999px;
+    padding: 6px 12px;
+    background: #e7eee2;
+    color: #184a37;
+    font-size: 13px;
+    font-weight: 750;
+  }
+  .orderStatus[data-status='prepared'] {
+    background: #f3ecd7;
+    color: #5a4516;
+  }
+  .orderStatus[data-status='cancelled'] {
+    background: #fff1ed;
+    color: #8b2e23;
+  }
+  .orderFooter {
+    margin-top: 14px;
+    padding-top: 13px;
+    border-top: 1px solid #d9d9cd;
+    overflow-wrap: anywhere;
+  }
   .row {
     display: flex;
     flex-wrap: wrap;

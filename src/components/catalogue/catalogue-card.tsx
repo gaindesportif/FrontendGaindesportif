@@ -1,12 +1,14 @@
 'use client';
 
 import Link from 'next/link';
+import { useId } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { catalogueCategoryLabel, formatXof, type PublicProduct } from '@/lib/catalogue';
 import { CatalogueImage } from './catalogue-image';
 import styles from './catalogue.module.css';
 import favoriteStyles from './favorites.module.css';
 import { SaveProductButton } from './save-product-button';
+import { ProductRating } from './product-rating';
 
 export function CatalogueCard({
   product,
@@ -20,6 +22,7 @@ export function CatalogueCard({
   onNavigate?: () => void;
 }) {
   const Heading = headingLevel === 3 ? 'h3' : 'h2';
+  const ratingDescription = useId();
   const image = [...product.media]
     .sort((a, b) => a.position - b.position)
     .find((item) => item.type === 'image');
@@ -49,6 +52,15 @@ export function CatalogueCard({
           <ArrowUpRight size={17} aria-hidden="true" />
         </Heading>
         <p className={styles.price}>{formatXof(product.priceXof)}</p>
+        <Link
+          href={`/boutique/${product.slug}?avis=1`}
+          className={styles.cardReviewLink}
+          aria-label={`Voir les avis pour ${product.name}`}
+          aria-describedby={ratingDescription}
+          onClick={onNavigate}
+        >
+          <ProductRating summary={product.reviewSummary} descriptionId={ratingDescription} />
+        </Link>
         {product.availability === 'unavailable' && (
           <span className="small">Indisponible actuellement</span>
         )}

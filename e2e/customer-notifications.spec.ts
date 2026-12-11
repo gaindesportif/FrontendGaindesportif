@@ -1,7 +1,7 @@
 import { test, expect, type Page } from './fixtures';
 import AxeBuilder from '@axe-core/playwright';
 const id = '33333333-3333-4333-8333-333333333333';
-async function setup(page: Page, mailConfigured = true) {
+async function setup(page: Page, mailConfigured = true, image?: string) {
   let status = 'prepared',
     version = 0;
   let unavailable = false;
@@ -49,6 +49,7 @@ async function setup(page: Page, mailConfigured = true) {
               {
                 id,
                 productName: 'Article synthétique de recette',
+                image: image ?? null,
                 quantity: 1,
                 priceXof: 1000,
                 size: null,
@@ -107,6 +108,50 @@ test('demandes : statut confirmé explicitement, e-mail annoncé en attente et c
   await expect(
     page.getByRole('button', { name: 'Confirmer la remise', exact: true }),
   ).toBeVisible();
+});
+
+test('demandes : le fournisseur reçoit un lien de photo sans les données du client', async ({
+  page,
+  context,
+}) => {
+  const photo = 'https://res.cloudinary.com/gainde-test/image/upload/recto.webp';
+  await context.route(photo, (route) =>
+    route.fulfill({ path: 'public/images/senegal-vert.webp', contentType: 'image/webp' }),
+  );
+  await setup(page, true, photo);
+  await page.goto('/administration/demandes');
+  const card = page.getByRole('article').filter({
+    has: page.getByRole('heading', { name: 'Article synthétique de recette' }),
+  });
+  await expect(card.getByRole('link', { name: 'Voir l’image de l’article' })).toHaveAttribute(
+    'href',
+    photo,
+  );
+  await card.getByRole('button', { name: 'Partager avec le fournisseur' }).press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Partager avec le fournisseur' });
+  const view = dialog.getByRole('link', { name: 'Voir l’image de l’article' });
+  const opened = context.waitForEvent('page');
+  await view.press('Enter');
+  const photoPage = await opened;
+  await expect(photoPage).toHaveURL(photo);
+  await photoPage.close();
+  const content = await dialog.getByLabel('Informations de préparation').inputValue();
+  expect(content).toContain(`Voir l’image de l’article\n${photo}`);
+  expect(content).not.toContain('client@example.test');
+  expect(content).not.toContain(id);
+  expect(content).not.toContain('CFA');
+});
+
+test('demandes : une ancienne photo invalide ne bloque pas la commande', async ({ page }) => {
+  await setup(page, true, 'ancienne-photo.jpg');
+  await page.goto('/administration/demandes');
+  await expect(page.getByRole('heading', { name: 'Article synthétique de recette' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Voir l’image de l’article' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Partager avec le fournisseur' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Partager avec le fournisseur' });
+  const content = await dialog.getByLabel('Informations de préparation').inputValue();
+  expect(content).toContain('Article synthétique de recette');
+  expect(content).not.toContain('ancienne-photo.jpg');
 });
 test('demandes : panne réseau conservée dans la confirmation sans annoncer un envoi', async ({
   page,

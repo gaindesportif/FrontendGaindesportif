@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import { lightLettering, matchJerseyColor } from '@/components/catalogue/jersey-preview-assets';
+import { reviewSummarySchema } from './catalogue';
+
+export const deliveryTimeLabel = 'Livraison sous 24 h après confirmation de la commande.';
 
 export const regions = [
   'Dakar',
@@ -69,6 +73,8 @@ export const orderFlockingSchema = z.strictObject({
 export type Placement = z.infer<typeof placementSchema>;
 export type OrderFlocking = z.infer<typeof orderFlockingSchema>;
 export function usesLightFlocking(color: string | null | undefined) {
+  const jerseyColor = color && matchJerseyColor(color);
+  if (jerseyColor) return jerseyColor.lettering === lightLettering;
   return /noir|black|navy|marine|fonc[eé]|vert|rouge|violet|bleu/i.test(color ?? '');
 }
 
@@ -117,7 +123,14 @@ export const orderStatusSchema = z.enum([
 ]);
 export type OrderStatus = z.infer<typeof orderStatusSchema>;
 
-export function orderSteps(fulfillment: OrderDetails['fulfillment']) {
+export function orderSteps(fulfillment?: OrderDetails['fulfillment']) {
+  if (!fulfillment)
+    return [
+      { id: 'prepared', label: 'Demande préparée' },
+      { id: 'received', label: 'Commande confirmée' },
+      { id: 'shipped', label: 'Produit expédié', optional: true },
+      { id: 'delivered', label: 'Commande remise' },
+    ] as const;
   const pickup = fulfillment === 'pickup';
   return [
     { id: 'prepared', label: 'Demande préparée' },
@@ -128,14 +141,13 @@ export function orderSteps(fulfillment: OrderDetails['fulfillment']) {
   ] as const;
 }
 
-export const reviewsSchema = z.object({
-  total: z.number().int().nonnegative(),
-  average: z.number().min(1).max(5).nullable(),
+export const reviewsSchema = reviewSummarySchema.extend({
   items: z
     .array(
       z.object({
         rating: z.number().int().min(1).max(5),
         comment: z.string().max(1000),
+        authorName: z.string().max(100).optional(),
         createdAt: z.string(),
       }),
     )

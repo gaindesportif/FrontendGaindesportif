@@ -2,11 +2,15 @@
 import Link from 'next/link';
 import { OrderContactFields } from './order-contact-fields';
 import { OrderProgress } from './order-progress';
-import { flockingInks, readContact } from '@/lib/boutique-order';
+import { deliveryTimeLabel, flockingInks, orderSteps, readContact } from '@/lib/boutique-order';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { ArrowRight, Heart, History, LogOut, MessageCircle, RefreshCw, Trash2 } from 'lucide-react';
 import { CatalogueImage } from '@/components/catalogue/catalogue-image';
+import {
+  OrderReviewDialog,
+  type OrderReviewTarget,
+} from '@/components/catalogue/product-review-form';
 import { formatXof, type PublicProduct } from '@/lib/catalogue';
 import {
   requestStatusLabels,
@@ -22,32 +26,61 @@ import { useCustomer } from './customer-provider';
 import { PasswordField } from './password-field';
 import styles from './account.module.css';
 
-function useAccountResource<T>(path: string, userId: string) {
+function useAccountResource<T>(path: string, userId: string, refreshInterval?: number) {
   const [revision, setRevision] = useState(0);
-  const [resource, setResource] = useState<{ key: string; data?: T; error?: string }>({ key: '' });
-  const key = `${userId}:${path}:${revision}`;
+  const [resource, setResource] = useState<{
+    key: string;
+    revision: number;
+    data?: T;
+    error?: string;
+  }>({ key: '', revision: -1 });
+  const key = `${userId}:${path}`;
   const reload = useCallback(() => setRevision((value) => value + 1), []);
   useEffect(() => {
     const abort = new AbortController();
-    customerFetch<T>(path, { signal: abort.signal })
-      .then((data) => {
-        if (!abort.signal.aborted) setResource({ key, data });
-      })
-      .catch((error: unknown) => {
-        if (!abort.signal.aborted) setResource({ key, error: customerError(error) });
-      });
-    return () => abort.abort();
-  }, [key, path]);
+    let inFlight = false;
+    async function load() {
+      if (inFlight || abort.signal.aborted) return;
+      inFlight = true;
+      try {
+        const data = await customerFetch<T>(path, { signal: abort.signal });
+        if (!abort.signal.aborted) setResource({ key, revision, data });
+      } catch (error) {
+        if (!abort.signal.aborted)
+          setResource((previous) => ({
+            key,
+            revision,
+            data: refreshInterval && previous.key === key ? previous.data : undefined,
+            error: customerError(error),
+          }));
+      } finally {
+        inFlight = false;
+      }
+    }
+    void load();
+    if (!refreshInterval) return () => abort.abort();
+
+    function refreshWhenVisible() {
+      if (document.visibilityState === 'visible') void load();
+    }
+    const timer = window.setInterval(refreshWhenVisible, refreshInterval);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    window.addEventListener('online', refreshWhenVisible);
+    return () => {
+      abort.abort();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+      window.removeEventListener('online', refreshWhenVisible);
+    };
+  }, [key, path, revision, refreshInterval]);
   useEffect(() => {
     if (path !== 'wishlist') return;
     window.addEventListener('gainde-customer-wishlist-changed', reload);
     return () => window.removeEventListener('gainde-customer-wishlist-changed', reload);
   }, [path, reload]);
-  return {
-    data: resource.key === key ? resource.data : undefined,
-    error: resource.key === key ? resource.error : undefined,
-    reload,
-  };
+  const loading = resource.key !== key || resource.revision !== revision;
+  const current = resource.key === key && (!loading || refreshInterval) ? resource : undefined;
+  return { data: current?.data, error: current?.error, loading, reload };
 }
 function ResourceError({ message, retry }: { message: string; retry: () => void }) {
   return (
@@ -263,10 +296,41 @@ function BrowsingHistory({ userId }: { userId: string }) {
     </section>
   );
 }
-function WhatsappRequests({ userId }: { userId: string }) {
-  const { data, error, reload } = useAccountResource<RequestsResponse>('requests', userId);
+function WhatsappRequests({
+  userId,
+  reviewPrompts,
+}: {
+  userId: string;
+  reviewPrompts: RefObject<Set<string>>;
+}) {
+  const { data, error, loading, reload } = useAccountResource<RequestsResponse>(
+    'requests',
+    userId,
+    15_000,
+  );
   const [pending, setPending] = useState(false);
   const [actionError, setActionError] = useState('');
+  const [reviewTarget, setReviewTarget] = useState<OrderReviewTarget | null>(null);
+  const [reviewNotice, setReviewNotice] = useState('');
+  useEffect(() => {
+    if (!data || loading || reviewTarget) return;
+    const candidates = data.items.flatMap(({ productName, reviewTarget: review }) =>
+      review && !review.hasReview
+        ? [{ productId: review.productId, productName, promptKey: `${userId}:${review.productId}` }]
+        : [],
+    );
+    const suggested = candidates.find(({ promptKey }) => !reviewPrompts.current.has(promptKey));
+    if (!suggested) return;
+    const timer = window.setTimeout(() => {
+      for (const { promptKey } of candidates) reviewPrompts.current.add(promptKey);
+      setReviewTarget({
+        productId: suggested.productId,
+        productName: suggested.productName,
+        automatic: true,
+      });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [data, loading, reviewPrompts, reviewTarget, userId]);
   async function clear() {
     setPending(true);
     setActionError('');
@@ -285,19 +349,28 @@ function WhatsappRequests({ userId }: { userId: string }) {
         <h2 className={styles.formTitle} id="requests-title">
           Mes commandes
         </h2>
-        <button className={`${styles.secondary} button-fill`} type="button" onClick={reload}>
-          <RefreshCw size={16} aria-hidden="true" /> Actualiser le suivi
-        </button>
-        {data?.items.some((item) => !item.orderDetails) && (
+        <div className={styles.actions}>
           <button
             className={`${styles.secondary} button-fill`}
-            disabled={pending}
-            onClick={() => void clear()}
+            type="button"
+            onClick={reload}
+            disabled={loading}
           >
-            <Trash2 size={16} aria-hidden="true" />
-            Effacer l’ancien historique
+            <RefreshCw size={16} aria-hidden="true" />
+            {loading && data ? 'Actualisation…' : 'Actualiser le suivi'}
           </button>
-        )}
+          {data?.items.some((item) => !item.orderDetails) && (
+            <button
+              className={`${styles.secondary} button-fill`}
+              type="button"
+              disabled={pending || loading}
+              onClick={() => void clear()}
+            >
+              <Trash2 size={16} aria-hidden="true" />
+              Effacer l’ancien historique
+            </button>
+          )}
+        </div>
       </div>
       <p className={styles.notice}>
         Envoyez votre message dans WhatsApp. Dès que notre équipe confirme la commande, retrouvez
@@ -308,76 +381,140 @@ function WhatsappRequests({ userId }: { userId: string }) {
           {actionError}
         </p>
       )}
-      {error ? (
-        <ResourceError message={error} retry={reload} />
-      ) : !data ? (
-        <p role="status">Chargement de vos demandes…</p>
+      {reviewNotice && (
+        <p className={styles.notice} role="status">
+          {reviewNotice}
+        </p>
+      )}
+      {error && data && (
+        <p className={styles.notice} role="status">
+          La mise à jour a échoué. Les dernières étapes connues restent affichées.
+        </p>
+      )}
+      {!data ? (
+        error ? (
+          <ResourceError message={error} retry={reload} />
+        ) : (
+          <p role="status">Chargement de vos commandes…</p>
+        )
       ) : data.items.length === 0 ? (
         <Empty kind="requests" />
       ) : (
         <div>
-          {data.items.map((item) => (
-            <article className={styles.panel} key={item.id}>
-              <div className={styles.row}>
-                <h3>{item.productName}</h3>
-                <time className={styles.hint} dateTime={item.createdAt}>
-                  {new Date(item.createdAt).toLocaleDateString('fr-SN', {
-                    day: 'numeric',
-                    month: 'long',
-                    year: 'numeric',
-                  })}
-                </time>
-              </div>
-              <p className={styles.description}>
-                Quantité souhaitée : {item.quantity}
-                {item.size ? ` · Taille : ${item.size}` : ''}
-                {item.color ? ` · Couleur : ${item.color}` : ''}
-              </p>
-              {item.orderDetails ? (
-                <>
-                  <p className={styles.description}>
-                    {item.orderDetails.fulfillment === 'delivery'
-                      ? `Livraison · ${item.orderDetails.contact.locality}, ${item.orderDetails.contact.region}`
-                      : 'Retrait'}
-                    {item.orderDetails.edition
-                      ? ` · ${item.orderDetails.edition === 'player' ? 'Player' : 'Fan'}`
-                      : ''}
-                    {item.orderDetails.age ? ` · ${item.orderDetails.age} ans` : ''}
-                  </p>
-                  {item.orderDetails.flocking && (
-                    <p>
-                      Flocage · {item.orderDetails.flocking.name} · N°{' '}
-                      {item.orderDetails.flocking.number}
-                      {item.orderDetails.flocking.inkColor &&
-                        ` · ${flockingInks[item.orderDetails.flocking.inkColor].label}`}
-                    </p>
-                  )}
-                  <OrderProgress
-                    status={item.processingStatus}
-                    fulfillment={item.orderDetails.fulfillment}
-                  />
-                </>
-              ) : (
-                <p>
-                  <strong>{requestStatusLabels[item.processingStatus ?? 'prepared']}</strong>
-                  {item.statusUpdatedAt &&
-                    ` · ${new Date(item.statusUpdatedAt).toLocaleDateString('fr-SN')}`}
+          {data.items.map((item) => {
+            const status = item.processingStatus ?? 'prepared';
+            const details = item.orderDetails;
+            const review = item.reviewTarget;
+            const statusLabel =
+              orderSteps(details?.fulfillment).find((step) => step.id === status)?.label ??
+              requestStatusLabels[status];
+            return (
+              <article className={`${styles.panel} ${styles.orderCard}`} key={item.id}>
+                <header className={styles.orderHeader}>
+                  <div>
+                    <time className={styles.hint} dateTime={item.createdAt}>
+                      {new Date(item.createdAt).toLocaleDateString('fr-SN', {
+                        day: 'numeric',
+                        month: 'long',
+                        year: 'numeric',
+                      })}
+                    </time>
+                    <h3>{item.productName}</h3>
+                  </div>
+                  <span className={styles.orderStatus} data-status={status}>
+                    {statusLabel}
+                  </span>
+                </header>
+                <p className={styles.description}>
+                  Quantité souhaitée : {item.quantity}
+                  {item.size ? ` · Taille : ${item.size}` : ''}
+                  {item.color ? ` · Couleur : ${item.color}` : ''}
                 </p>
-              )}
-              <p className={styles.description}>
-                Prix unitaire affiché lors de la demande : {formatXof(item.priceXof)}
-              </p>
-              {item.product ? (
-                <Link className={styles.textLink} href={`/boutique/${item.product.slug}`}>
-                  Revoir le produit
-                </Link>
-              ) : (
-                <p className={styles.hint}>Ce produit n’est plus proposé dans le catalogue.</p>
-              )}
-            </article>
-          ))}
+                {details && (
+                  <>
+                    <p className={styles.description}>
+                      {details.fulfillment === 'delivery'
+                        ? `Livraison · ${details.contact.locality}, ${details.contact.region}`
+                        : 'Retrait'}
+                      {details.edition
+                        ? ` · ${details.edition === 'player' ? 'Player' : 'Fan'}`
+                        : ''}
+                      {details.age ? ` · ${details.age} ans` : ''}
+                    </p>
+                    {details.fulfillment === 'delivery' &&
+                      status !== 'delivered' &&
+                      status !== 'cancelled' && <p>{deliveryTimeLabel}</p>}
+                    {details.flocking && (
+                      <p>
+                        Flocage · {details.flocking.name} · N° {details.flocking.number}
+                        {details.flocking.inkColor &&
+                          ` · ${flockingInks[details.flocking.inkColor].label}`}
+                      </p>
+                    )}
+                  </>
+                )}
+                {status !== 'cancelled' && (
+                  <OrderProgress status={status} fulfillment={details?.fulfillment} />
+                )}
+                <p className={styles.description}>
+                  Prix unitaire affiché lors de la demande : {formatXof(item.priceXof)}
+                </p>
+                <div className={styles.orderFooter}>
+                  <div className={styles.hint}>
+                    <p>Référence {item.id}</p>
+                    {item.statusUpdatedAt && (
+                      <p>
+                        Dernière étape enregistrée le{' '}
+                        <time dateTime={item.statusUpdatedAt}>
+                          {new Date(item.statusUpdatedAt).toLocaleDateString('fr-SN')}
+                        </time>
+                      </p>
+                    )}
+                  </div>
+                  <div className={styles.actions}>
+                    {item.product ? (
+                      <Link className={styles.textLink} href={`/boutique/${item.product.slug}`}>
+                        Revoir le produit
+                      </Link>
+                    ) : (
+                      <p className={styles.hint}>
+                        Ce produit n’est plus proposé dans le catalogue.
+                      </p>
+                    )}
+                    {review && (
+                      <button
+                        type="button"
+                        className={`${styles.secondary} button-fill`}
+                        aria-haspopup="dialog"
+                        onClick={() => {
+                          reviewPrompts.current.add(`${userId}:${review.productId}`);
+                          setReviewNotice('');
+                          setReviewTarget({
+                            productId: review.productId,
+                            productName: item.productName,
+                            automatic: false,
+                          });
+                        }}
+                      >
+                        {review.hasReview ? 'Modifier mon avis' : 'Donner mon avis'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
+      <OrderReviewDialog
+        target={reviewTarget}
+        onClose={() => setReviewTarget(null)}
+        onSaved={(edited) => {
+          setReviewTarget((current) => (current === reviewTarget ? null : current));
+          setReviewNotice(edited ? 'Votre avis a été mis à jour.' : 'Votre avis a été publié.');
+          reload();
+        }}
+      />
     </section>
   );
 }
@@ -613,6 +750,7 @@ export function AccountDashboard({ initialTab = 'favorites' }: { initialTab?: st
   );
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState('');
+  const reviewPrompts = useRef(new Set<string>());
   async function signOut() {
     setLoggingOut(true);
     setLogoutError('');
@@ -641,7 +779,7 @@ export function AccountDashboard({ initialTab = 'favorites' }: { initialTab?: st
             au même endroit.
           </h1>
           <p className={styles.description}>
-            Connectez-vous pour retrouver vos favoris, vos découvertes et vos demandes WhatsApp.
+            Connectez-vous pour suivre vos commandes et retrouver vos favoris.
           </p>
           {status === 'error' && <ResourceError message={error} retry={() => void refresh()} />}
           <div className={styles.actions} style={{ marginTop: 24 }}>
@@ -659,7 +797,7 @@ export function AccountDashboard({ initialTab = 'favorites' }: { initialTab?: st
             <div>
               <p className={styles.eyebrow}>Votre espace Gaindé</p>
               <h1 className={styles.title}>Bonjour, {user.displayName}</h1>
-              <p className={styles.description}>Vos coups de cœur et vos prochaines découvertes.</p>
+              <p className={styles.description}>Suivez vos commandes et retrouvez vos favoris.</p>
             </div>
             <button
               className={`${styles.secondary} button-fill`}
@@ -693,7 +831,7 @@ export function AccountDashboard({ initialTab = 'favorites' }: { initialTab?: st
             ) : tab === 'history' ? (
               <BrowsingHistory userId={user.id} />
             ) : tab === 'requests' ? (
-              <WhatsappRequests userId={user.id} />
+              <WhatsappRequests userId={user.id} reviewPrompts={reviewPrompts} />
             ) : (
               <Profile user={user} />
             )}

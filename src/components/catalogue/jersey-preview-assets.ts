@@ -6,7 +6,7 @@ type JerseyColor = {
   aliases?: readonly string[];
 };
 
-const lightLettering = '#fff8ee';
+export const lightLettering = '#fff8ee';
 const darkLettering = '#162521';
 const defaultColor: JerseyColor = {
   name: 'Vert',

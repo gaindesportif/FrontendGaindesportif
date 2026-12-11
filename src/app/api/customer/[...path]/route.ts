@@ -10,6 +10,7 @@ import {
   customerRequestsSchema,
   customerUserSchema,
   customerWishlistSchema,
+  ownReviewSchema,
 } from '@/lib/customer-client';
 
 export const dynamic = 'force-dynamic';
@@ -32,6 +33,7 @@ const rules: Array<{ pattern: RegExp; methods: string[]; public?: boolean }> = [
   { pattern: /^history\/settings$/, methods: ['PATCH'] },
   { pattern: /^requests$/, methods: ['GET', 'POST', 'DELETE'] },
   { pattern: /^requests\/checkout$|^reviews$/, methods: ['POST'] },
+  { pattern: new RegExp(`^reviews/${UUID}$`), methods: ['GET'] },
 ];
 const requestFields = {
   productId: z.uuid(),
@@ -275,6 +277,7 @@ async function proxy(request: NextRequest, context: Context) {
         201,
       );
     if (path === 'reviews') return json(z.object({ ok: z.literal(true) }).parse(data), 201);
+    if (path.startsWith('reviews/')) return json(ownReviewSchema.parse(data));
     throw new Error();
   } catch {
     return json({ message: errorMessage(503, path) }, 503);

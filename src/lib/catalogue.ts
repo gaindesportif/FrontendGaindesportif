@@ -44,6 +44,12 @@ export const publicMediaSchema = z.object({
   view: z.enum(['front', 'back']).nullish(),
 });
 
+export const reviewSummarySchema = z.object({
+  total: z.number().int().nonnegative(),
+  average: z.number().min(1).max(5).nullable(),
+});
+export type ReviewSummary = z.infer<typeof reviewSummarySchema>;
+
 // La projection exclut les identifiants Cloudinary internes et les champs d'administration.
 export const publicProductSchema = z.object({
   id: z.string().min(1).max(200),
@@ -64,6 +70,7 @@ export const publicProductSchema = z.object({
   flockingPriceXof: z.number().int().positive().nullish(),
   playerPriceXof: z.number().int().positive().nullish(),
   kidsEnabled: z.boolean().optional(),
+  reviewSummary: reviewSummarySchema.optional(),
   availability: z.enum(['on_request', 'available', 'unavailable']),
   status: z.literal('published'),
   media: z

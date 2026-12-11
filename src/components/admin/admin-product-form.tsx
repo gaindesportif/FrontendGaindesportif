@@ -7,7 +7,8 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Dialog } from '@/components/dialog';
 import { useCategories } from '@/components/catalogue/categories-provider';
 import { adminError, adminFetch, formatAdminPrice, type AdminProduct } from '@/lib/admin-client';
-import { jerseyColors } from '@/components/catalogue/jersey-preview-assets';
+import { jerseyColors, matchJerseyColor } from '@/components/catalogue/jersey-preview-assets';
+import { flockingInks, usesLightFlocking } from '@/lib/boutique-order';
 import { AdminProductMedia } from './admin-product-media';
 import styles from './admin.module.css';
 
@@ -34,22 +35,31 @@ export function AdminProductForm({ id }: { id?: string }) {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [category, setCategory] = useState('');
+  const [previewColor, setPreviewColor] = useState('');
   const [extraCategory, setExtraCategory] = useState<{ value: string; label: string } | null>(null);
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [categoryError, setCategoryError] = useState('');
   const [categoryBusy, setCategoryBusy] = useState(false);
   const [preview, setPreview] = useState<{ product: AdminProduct; fields: Fields } | null>(null);
-  const load = useCallback(async () => {
-    if (!id) return;
-    try {
-      setProduct(await adminFetch<AdminProduct>(`products/${id}`));
-      setError('');
-    } catch (error) {
-      setError(adminError(error));
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
+  const load = useCallback(
+    async (restoreForm = false) => {
+      if (!id) return;
+      try {
+        const result = await adminFetch<AdminProduct>(`products/${id}`);
+        setProduct(result);
+        if (restoreForm) {
+          setCategory(result.category);
+          setPreviewColor(result.previewColor ?? '');
+        }
+        setError('');
+      } catch (error) {
+        setError(adminError(error));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [id],
+  );
   useEffect(() => {
     if (!id) return;
     let current = true;
@@ -58,6 +68,7 @@ export function AdminProductForm({ id }: { id?: string }) {
         if (current) {
           setProduct(result);
           setCategory(result.category);
+          setPreviewColor(result.previewColor ?? '');
           setError('');
         }
       })
@@ -120,7 +131,7 @@ export function AdminProductForm({ id }: { id?: string }) {
       colors: list('colors'),
       ...(category === 'maillots'
         ? {
-            previewColor: String(data.get('previewColor') || '') || null,
+            previewColor: previewColor || null,
             flockingPriceXof: flockingPrice ? Number(flockingPrice) : null,
             playerPriceXof: playerPrice ? Number(playerPrice) : null,
             kidsEnabled: data.has('kidsEnabled'),
@@ -187,6 +198,7 @@ export function AdminProductForm({ id }: { id?: string }) {
         body: JSON.stringify({ ...fields, status: 'draft' }),
       });
       setProduct(saved);
+      setPreviewColor(saved.previewColor ?? '');
       if (!id) router.replace(`/administration/produits/${saved.id}`);
       setSuccess('Informations enregistrées. Le produit reste privé jusqu’à sa publication.');
     } catch (error) {
@@ -205,6 +217,7 @@ export function AdminProductForm({ id }: { id?: string }) {
         body: JSON.stringify({ ...preview.fields, status: 'published' }),
       });
       setProduct(saved);
+      setPreviewColor(saved.previewColor ?? '');
       setPreview(null);
       setSuccess('Produit publié dans la boutique.');
     } catch (error) {
@@ -237,6 +250,10 @@ export function AdminProductForm({ id }: { id?: string }) {
       ? [extraCategory]
       : []),
   ];
+  const savedColor = product?.previewColor;
+  const legacyColor = savedColor && !jerseyColors.some(({ name }) => name === savedColor);
+  const selectedJerseyColor = matchJerseyColor(previewColor);
+  const suggestedFlockingInk = flockingInks[usesLightFlocking(previewColor) ? 'blanc' : 'vert'];
   if (loading)
     return (
       <p role="status" className={styles.panel}>
@@ -247,7 +264,7 @@ export function AdminProductForm({ id }: { id?: string }) {
     return (
       <div role="alert" className={styles.error}>
         {error || 'Produit indisponible.'}
-        <button className={`${styles.secondary} button-fill`} onClick={() => void load()}>
+        <button className={`${styles.secondary} button-fill`} onClick={() => void load(true)}>
           Réessayer
         </button>
       </div>
@@ -432,23 +449,46 @@ export function AdminProductForm({ id }: { id?: string }) {
                     </div>
                   )}
                   {category === 'maillots' && (
-                    <div className={styles.field}>
+                    <div className={`${styles.field} ${styles.flockingColorField}`}>
                       <label htmlFor="preview-color">
                         Couleur de fond du maillot pour le flocage
                       </label>
                       <select
                         id="preview-color"
                         name="previewColor"
-                        defaultValue={product?.previewColor ?? ''}
+                        value={previewColor}
+                        onChange={(event) => setPreviewColor(event.target.value)}
+                        aria-describedby="preview-color-help"
                       >
-                        <option value="">Utiliser la couleur du produit</option>
+                        <option value="">Automatique (selon la couleur choisie)</option>
+                        {legacyColor && <option value={savedColor}>{savedColor}</option>}
                         {jerseyColors.map(({ name }) => (
-                          <option key={name}>{name}</option>
+                          <option key={name} value={name}>
+                            {name}
+                          </option>
                         ))}
                       </select>
-                      <p className={styles.hint}>
-                        Elle aide à garder le nom et le numéro lisibles sur la photo du verso.
+                      <p id="preview-color-help" className={styles.hint}>
+                        Choisissez la couleur dominante du verso pour suggérer une couleur de
+                        flocage lisible. Le client peut changer cette suggestion.
                       </p>
+                      <div aria-live="polite">
+                        {selectedJerseyColor && (
+                          <p className={styles.flockingColorSuggestion}>
+                            <span
+                              aria-hidden="true"
+                              className={styles.flockingColorSample}
+                              style={{
+                                backgroundColor: selectedJerseyColor.fabric,
+                                color: suggestedFlockingInk.fill,
+                              }}
+                            >
+                              10
+                            </span>
+                            Flocage suggéré · {suggestedFlockingInk.label}
+                          </p>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>

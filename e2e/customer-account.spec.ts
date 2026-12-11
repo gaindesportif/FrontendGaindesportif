@@ -83,7 +83,10 @@ async function mockCustomer(
   const requests: CustomerRequest[] = [];
   const prepared = new Map<string, Record<string, unknown>[]>();
   const historyEnabled = new Map<string, boolean>();
-  const state = { wishlistUnavailable: options.wishlistUnavailable ?? false };
+  const state = {
+    wishlistUnavailable: options.wishlistUnavailable ?? false,
+    ordersUnavailable: false,
+  };
   let heldWishlist: { requested: () => void; wait: Promise<void>; status: number } | null = null;
   await page.route('https://res.cloudinary.com/**', (route) =>
     route.fulfill({ path: 'public/images/senegal-vert.webp', contentType: 'image/webp' }),
@@ -162,7 +165,9 @@ async function mockCustomer(
       return json(route, { enabled: Boolean(body?.enabled) });
     }
     if (path === 'requests' && method === 'GET')
-      return json(route, { items: prepared.get(user.id) ?? [] });
+      return state.ordersUnavailable
+        ? json(route, { message: 'Suivi momentanément indisponible.' }, 503)
+        : json(route, { items: prepared.get(user.id) ?? [] });
     if (path === 'requests/checkout' && method === 'POST') {
       prepared.set(user.id, [
         {
@@ -213,6 +218,7 @@ async function mockCustomer(
   return {
     requests,
     state,
+    prepared,
     wishlists,
     histories,
     holdNextWishlist(status = 200) {
@@ -494,6 +500,7 @@ test('compte : consultation et demande préparée WhatsApp, effacement et désac
   await page.getByRole('link', { name: 'Suivre la demande' }).click();
   await expect(page.getByRole('main').getByText(product.name, { exact: true })).toBeVisible();
   await expect(page.getByRole('progressbar', { name: 'Progression de la commande' })).toBeVisible();
+  await expect(page.getByText('Livraison sous 24 h', { exact: false })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Effacer l’ancien historique' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Mon historique', exact: true }).click();
   await expect(page.getByRole('main').getByText(product.name, { exact: true })).toBeVisible();
@@ -503,6 +510,139 @@ test('compte : consultation et demande préparée WhatsApp, effacement et désac
     page.getByRole('checkbox', { name: 'Enregistrer les produits que je consulte' }),
   ).not.toBeChecked();
   await expectNoPrivateStorage(page);
+});
+
+test('compte : suivi des commandes récentes et anciennes avec reprise après panne', async ({
+  page,
+}) => {
+  const fixture = await mockCustomer(page, { user: alice });
+  const order = {
+    id: product.id,
+    product,
+    productName: product.name,
+    productSlug: product.slug,
+    priceXof: product.priceXof,
+    quantity: 1,
+    size: 'M',
+    color: null,
+    createdAt: '2026-10-21T20:40:00Z',
+    processingStatus: 'prepared',
+    orderDetails: {
+      contact: { ...contact, displayName: alice.displayName, email: alice.email },
+      fulfillment: 'delivery',
+      image: product.media[0].url,
+      backImage: null,
+    },
+  };
+  const oldOrder = {
+    ...order,
+    id: '44444444-4444-4444-8444-444444444444',
+    productName: 'Ancienne demande de recette',
+    processingStatus: 'delivered',
+    orderDetails: null,
+  };
+  fixture.prepared.set(alice.id, [order, oldOrder]);
+  await page.goto('/compte?onglet=requests');
+  const recent = page.getByRole('article').filter({ hasText: order.productName });
+  const legacy = page.getByRole('article').filter({ hasText: oldOrder.productName });
+  const deliveryTime = 'Livraison sous 24 h après confirmation de la commande.';
+  await expect(recent.locator('[aria-current="step"]')).toHaveText('Demande préparée');
+  await expect(recent.getByText(deliveryTime)).toBeVisible();
+  await expect(legacy.locator('[aria-current="step"]')).toHaveText('Commande remise');
+  await expect(legacy.getByText(deliveryTime)).toHaveCount(0);
+  await expect(legacy.getByText('Expédition si prévue')).toHaveAttribute('data-reached', 'false');
+  await expect(legacy.getByText('Livrée', { exact: true })).toHaveCount(0);
+
+  fixture.state.ordersUnavailable = true;
+  await page.getByRole('button', { name: 'Actualiser le suivi' }).press('Enter');
+  await expect(page.getByText('Les dernières étapes connues', { exact: false })).toBeVisible();
+  await expect(recent.locator('[aria-current="step"]')).toHaveText('Demande préparée');
+  fixture.state.ordersUnavailable = false;
+  fixture.prepared.set(alice.id, [{ ...order, processingStatus: 'preparing' }, oldOrder]);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(recent.locator('[aria-current="step"]')).toHaveText('En préparation');
+  await expect(recent.getByText(deliveryTime)).toBeVisible();
+  await expect(recent.getByText(`Référence ${order.id}`)).toBeVisible();
+});
+
+test('compte : la remise ouvre la notation et l’acheteur peut modifier son avis', async ({
+  page,
+}) => {
+  const fixture = await mockCustomer(page, { user: alice });
+  const order = {
+    id: product.id,
+    product,
+    productName: product.name,
+    productSlug: product.slug,
+    priceXof: product.priceXof,
+    quantity: 1,
+    size: 'M',
+    color: null,
+    createdAt: '2026-10-21T20:40:00Z',
+    processingStatus: 'shipped',
+    reviewTarget: null,
+  };
+  let saved: { rating: number; comment: string } | null = null;
+  let failSave = true;
+  fixture.prepared.set(alice.id, [order]);
+  await page.route(`**/api/customer/reviews/${product.id}`, (route) =>
+    json(route, { eligible: true, review: saved }),
+  );
+  await page.route('**/api/customer/reviews', (route) => {
+    if (failSave) return json(route, { message: 'Réessayez après la coupure.' }, 503);
+    const { productId, rating, comment } = route.request().postDataJSON();
+    expect(productId).toBe(product.id);
+    saved = { rating, comment };
+    fixture.prepared.set(alice.id, [
+      {
+        ...order,
+        processingStatus: 'delivered',
+        reviewTarget: { productId, hasReview: true },
+      },
+    ]);
+    return json(route, { ok: true }, 201);
+  });
+  await page.goto('/compte?onglet=requests');
+  await expect(page.getByRole('heading', { name: product.name })).toBeVisible();
+  const dialog = page.getByRole('dialog', { name: 'Votre avis sur ce produit' });
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Donner mon avis' })).toHaveCount(0);
+  fixture.prepared.set(alice.id, [
+    {
+      ...order,
+      processingStatus: 'delivered',
+      reviewTarget: { productId: product.id, hasReview: false },
+    },
+  ]);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('radio')).toHaveCount(5);
+  await dialog.getByRole('button', { name: 'Plus tard' }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole('button', { name: 'Actualiser le suivi' }).click();
+  await expect(page.getByRole('button', { name: 'Actualiser le suivi' })).toBeEnabled();
+  await expect(dialog).toBeHidden();
+
+  await page.getByRole('button', { name: 'Donner mon avis' }).click();
+  const comment = dialog.getByLabel('Commentaire public (facultatif)');
+  await dialog.getByRole('radio', { name: '4 étoiles' }).check();
+  await comment.fill('Premier avis de recette.');
+  await dialog.getByRole('button', { name: 'Publier mon avis' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Réessayez');
+  await expect(comment).toHaveValue('Premier avis de recette.');
+  failSave = false;
+  await dialog.getByRole('button', { name: 'Publier mon avis' }).click();
+  await expect(dialog).toBeHidden();
+  const edit = page.getByRole('button', { name: 'Modifier mon avis' });
+  await edit.click();
+  await expect(dialog.getByRole('radio', { name: '4 étoiles' })).toBeChecked();
+  await expect(comment).toHaveValue('Premier avis de recette.');
+  await dialog.getByRole('radio', { name: '5 étoiles' }).check();
+  await comment.fill('Avis de recette mis à jour.');
+  await dialog.getByRole('button', { name: 'Enregistrer mon avis' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('Votre avis a été mis à jour.')).toBeVisible();
+  expect(saved).toEqual({ rating: 5, comment: 'Avis de recette mis à jour.' });
 });
 
 test('compte : une ancienne sélection n’est importée que sur demande et une panne reste réessayable', async ({

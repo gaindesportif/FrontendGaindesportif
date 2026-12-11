@@ -26,6 +26,7 @@ import { validFlockingName, validFlockingNumber } from '@/lib/jersey-flocking';
 import { contactDetails } from '@/lib/contact';
 import {
   defaultFlocking,
+  deliveryTimeLabel,
   flockingInkColors,
   flockingInks,
   usesLightFlocking,
@@ -278,7 +279,9 @@ function ProductRequest({ product }: { product: PublicProduct }) {
                 `Couleur du flocage : ${flockingInks[inkColor].label}`,
               ]
             : []),
-          fulfillment === 'delivery' ? `Livraison à ${user.locality}, ${user.region}` : 'Retrait',
+          ...(fulfillment === 'delivery'
+            ? [`Livraison à ${user.locality}, ${user.region}`, deliveryTimeLabel]
+            : ['Retrait']),
           `Sous-total produits : ${formatXof(result.unitPriceXof * amount)}`,
           `Photo : ${photo.url}`,
         ].join('\n'),
@@ -456,6 +459,7 @@ function ProductRequest({ product }: { product: PublicProduct }) {
             <label htmlFor="product-fulfillment">Remise de la commande</label>
             <select
               id="product-fulfillment"
+              aria-describedby={fulfillment === 'delivery' ? 'product-delivery-time' : undefined}
               value={fulfillment}
               onChange={(event) =>
                 setFulfillment(event.target.value === 'delivery' ? 'delivery' : 'pickup')
@@ -467,6 +471,11 @@ function ProductRequest({ product }: { product: PublicProduct }) {
           </div>
         </div>
         <div className={styles.order}>
+          {fulfillment === 'delivery' && (
+            <p id="product-delivery-time">
+              <strong>{deliveryTimeLabel}</strong>
+            </p>
+          )}
           {!validQuantity && (
             <p className={styles.orderError} role="status">
               Choisissez une quantité entière de 1 à {maximum}.
@@ -640,7 +649,7 @@ function ProductRequest({ product }: { product: PublicProduct }) {
   );
 }
 
-export function CatalogueProduct({ slug }: { slug: string }) {
+export function CatalogueProduct({ slug, showReviews }: { slug: string; showReviews?: boolean }) {
   const { resource, retry } = useCatalogueResource(
     `/api/catalogue/${encodeURIComponent(slug)}`,
     publicProductSchema.parse,
@@ -696,9 +705,11 @@ export function CatalogueProduct({ slug }: { slug: string }) {
                 {resource.data.playerPriceXof ? 'Dès ' : ''}
                 {formatXof(resource.data.priceXof)}
               </p>
-              <a className={styles.textLink} href="#avis">
-                Voir les avis
-              </a>
+              <ProductReviews
+                key={resource.data.id}
+                product={resource.data}
+                initiallyOpen={showReviews}
+              />
             </header>
             {resource.data.description && (
               <p className={styles.description}>{resource.data.description}</p>
@@ -722,7 +733,6 @@ export function CatalogueProduct({ slug }: { slug: string }) {
               </p>
             </details>
           </div>
-          <ProductReviews product={resource.data} />
         </div>
       )}
     </section>

@@ -7,11 +7,12 @@ type Resource<T> =
   | { url: string; state: 'ready'; data: T }
   | { url: string; state: 'error' | 'missing' };
 
-export function useCatalogueResource<T>(url: string, parse: (value: unknown) => T) {
+export function useCatalogueResource<T>(url: string, parse: (value: unknown) => T, enabled = true) {
   const [resource, setResource] = useState<Resource<T>>({ url, state: 'loading' });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
     let current = true;
     async function load() {
@@ -36,7 +37,7 @@ export function useCatalogueResource<T>(url: string, parse: (value: unknown) => 
       current = false;
       controller.abort();
     };
-  }, [url, parse, attempt]);
+  }, [url, parse, enabled, attempt]);
 
   function retry() {
     setResource({ url, state: 'loading' });

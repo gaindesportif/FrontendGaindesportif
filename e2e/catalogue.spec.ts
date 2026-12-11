@@ -189,6 +189,170 @@ test('fiche : la vague verte de sélection fonctionne au survol et au clavier', 
     .toBe('0s');
 });
 
+test('boutique : cinq étoiles sur chaque produit et accès aux avis au choix du client', async ({
+  page,
+  isMobile,
+}) => {
+  await mockImages(page);
+  const rated = { ...product, reviewSummary: { average: 4.5, total: 2 } };
+  const unrated = {
+    ...product,
+    id: '5f33808a-3be9-4282-b5a5-969a75bfcf87',
+    name: 'Maillot de recette sans avis',
+    slug: 'produit-sans-avis',
+    reviewSummary: { average: null, total: 0 },
+  };
+  await page.route('**/api/catalogue?*', (route) =>
+    route.fulfill({ json: { items: [rated, unrated], total: 2, page: 1, pageSize: 24 } }),
+  );
+  await page.route('**/api/catalogue/produit-test', (route) => route.fulfill({ json: rated }));
+  let reviewRequests = 0;
+  await page.route('**/api/catalogue/produit-test/reviews', (route) => {
+    reviewRequests++;
+    return route.fulfill({
+      json: {
+        ...rated.reviewSummary,
+        items: [
+          { rating: 5, comment: 'Premier avis de recette.', createdAt: product.createdAt },
+          { rating: 4, comment: 'Deuxième avis de recette.', createdAt: product.createdAt },
+        ],
+      },
+    });
+  });
+  await page.goto('/boutique');
+  const ratedLink = page.getByRole('link', { name: `Voir les avis pour ${rated.name}` });
+  const emptyLink = page.getByRole('link', { name: `Voir les avis pour ${unrated.name}` });
+  await expect(ratedLink).toHaveAccessibleDescription(/4,5\/5.*2 avis/);
+  await expect(emptyLink).toHaveAccessibleDescription('Aucun avis');
+  await expect(ratedLink.locator('svg.lucide-star:not([fill="currentColor"])')).toHaveCount(5);
+  await expect(emptyLink.locator('svg[fill="currentColor"]').first()).toHaveCSS(
+    'clip-path',
+    'inset(0px 100% 0px 0px)',
+  );
+  expect(reviewRequests).toBe(0);
+  if (isMobile) await ratedLink.tap();
+  else await ratedLink.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Avis sur ce produit' });
+  await expect(dialog.getByText('Premier avis de recette.')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Fermer' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(
+    page.getByRole('button', { name: 'Voir les avis', exact: true }),
+  ).toHaveAccessibleDescription(/4,5\/5.*2 avis/);
+  expect(reviewRequests).toBe(1);
+});
+
+test('fiche : les avis s’ouvrent devant la galerie et restent lisibles en défilant', async ({
+  page,
+  isMobile,
+}) => {
+  if (isMobile) await page.setViewportSize({ width: 320, height: 680 });
+  await mockImages(page);
+  await page.route('**/api/catalogue/produit-test', (route) => route.fulfill({ json: product }));
+  const reviews = Array.from({ length: 16 }, (_, index) => ({
+    rating: index % 2 === 0 ? 5 : 4,
+    comment: `Commentaire de recette ${index + 1}.`,
+    createdAt: product.createdAt,
+  }));
+  await page.route('**/api/catalogue/produit-test/reviews', (route) =>
+    route.fulfill({ json: { total: reviews.length, average: 4.5, items: reviews } }),
+  );
+  await page.goto('/boutique/produit-test');
+  const trigger = page.getByRole('button', { name: 'Voir les avis', exact: true });
+  if (isMobile) await trigger.tap();
+  else await trigger.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Avis sur ce produit' });
+  const close = dialog.getByRole('button', { name: 'Fermer', exact: true });
+  await expect(dialog).toBeInViewport({ ratio: 0.98 });
+  await expect(dialog.getByRole('heading', { name: product.name })).toBeVisible();
+  await expect(dialog.getByText('16 avis', { exact: true })).toBeVisible();
+  const average = dialog.getByRole('img', { name: '4,5 sur 5', exact: true });
+  await expect(average.locator('svg').last()).toHaveCSS('clip-path', 'inset(0px 50% 0px 0px)');
+  await expect(dialog.getByRole('listitem')).toHaveCount(reviews.length);
+  await expect(close).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByRole('region', { name: 'Avis clients' })).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(dialog.getByText('Commentaire de recette 16.')).toBeInViewport();
+  await expect(close).toBeInViewport();
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .include('dialog[open]')
+        .withTags(['wcag2a', 'wcag2aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+  if (isMobile) await close.tap();
+  else await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  if (!isMobile) await expect(trigger).toBeFocused();
+});
+
+test('fiche : avis nominatifs et fermeture après enregistrement réussi', async ({ page }) => {
+  await mockImages(page);
+  await signInFixture(page);
+  await page.route('**/api/catalogue/produit-test', (route) => route.fulfill({ json: product }));
+  let unavailable = true;
+  let failSave = false;
+  const reviews: { rating: number; comment: string; createdAt: string; authorName: string }[] = [];
+  await page.route(`**/api/customer/reviews/${product.id}`, (route) =>
+    route.fulfill({ json: { eligible: true, review: reviews[0] ?? null } }),
+  );
+  await page.route('**/api/catalogue/produit-test/reviews', (route) =>
+    route.fulfill(
+      unavailable
+        ? { status: 503, json: { message: 'Service indisponible' } }
+        : {
+            json: { total: reviews.length, average: reviews[0]?.rating ?? null, items: reviews },
+          },
+    ),
+  );
+  await page.route('**/api/customer/reviews', (route) => {
+    const { productId, rating, comment } = route.request().postDataJSON();
+    expect(productId).toBe(product.id);
+    if (failSave) return route.fulfill({ status: 503, json: { message: 'Service indisponible' } });
+    reviews[0] = {
+      rating,
+      comment,
+      createdAt: product.createdAt,
+      authorName: fixtureCustomer.displayName,
+    };
+    return route.fulfill({ status: 201, json: { ok: true } });
+  });
+  await page.goto('/boutique/produit-test');
+  const trigger = page.getByRole('button', { name: 'Voir les avis', exact: true });
+  await trigger.click();
+  const dialog = page.getByRole('dialog', { name: 'Avis sur ce produit' });
+  await expect(dialog.getByRole('alert')).toContainText('momentanément indisponibles');
+  unavailable = false;
+  await dialog.getByRole('button', { name: 'Réessayer', exact: true }).click();
+  await expect(dialog.getByText('Aucun avis', { exact: false })).toBeVisible();
+  await dialog.getByText('Donner ou modifier mon avis').click();
+  await dialog.getByRole('radio', { name: '5 étoiles', exact: true }).check();
+  await dialog.getByLabel('Commentaire public (facultatif)').fill('Avis de recette synthétique.');
+  await dialog.getByRole('button', { name: 'Publier mon avis' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('Votre avis a été publié.')).toBeVisible();
+  await expect(trigger).toHaveAccessibleDescription(/5\/5.*1 avis/);
+  await trigger.click();
+  await expect(dialog.getByRole('listitem')).toContainText('Avis de recette synthétique.');
+  await expect(dialog.getByRole('listitem').getByText(fixtureCustomer.displayName)).toBeVisible();
+  await dialog.getByText('Donner ou modifier mon avis').click();
+  await dialog.getByRole('radio', { name: '4 étoiles', exact: true }).check();
+  const comment = dialog.getByLabel('Commentaire public (facultatif)');
+  await comment.fill('Avis modifié.');
+  failSave = true;
+  await dialog.getByRole('button', { name: 'Enregistrer mon avis' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Service indisponible');
+  await expect(comment).toHaveValue('Avis modifié.');
+  failSave = false;
+  await dialog.getByRole('button', { name: 'Enregistrer mon avis' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('Votre avis a été mis à jour.')).toBeVisible();
+  await expect(trigger).toHaveAccessibleDescription(/4\/5.*1 avis/);
+});
+
 test('fiche maillot : Player, enfant, flocage sur la photo et demande durable', async ({
   page,
   context,
@@ -218,7 +382,12 @@ test('fiche maillot : Player, enfant, flocage sur la photo et demande durable', 
   await sizes.getByRole('radio', { name: '12 ans', exact: true }).check();
   await page.getByLabel('Version du maillot').selectOption('player');
   await page.getByLabel('Couleur', { exact: true }).selectOption('Vert');
-  await page.getByLabel('Remise de la commande').selectOption('delivery');
+  const fulfillment = page.getByLabel('Remise de la commande');
+  const deliveryTime = 'Livraison sous 24 h après confirmation de la commande.';
+  await expect(page.getByText(deliveryTime)).toHaveCount(0);
+  await fulfillment.selectOption('delivery');
+  await expect(fulfillment).toHaveAccessibleDescription(deliveryTime);
+  await expect(page.getByText(deliveryTime)).toBeVisible();
   const options = page.getByRole('group', { name: 'Personnalisation' });
   const withoutFlocking = options.getByRole('radio', { name: /Sans flocage/ });
   const withFlocking = options.getByRole('radio', { name: /Avec flocage/ });
@@ -320,6 +489,7 @@ test('fiche maillot : Player, enfant, flocage sur la photo et demande durable', 
   const message = new URL((await whatsapp.getAttribute('href'))!).searchParams.get('text');
   expect(message).toContain('Taille enfant : 12 ans');
   expect(message).toContain('Livraison à Quartier de recette, Dakar');
+  expect(message).toContain(deliveryTime);
   expect(message).toContain('N° 07');
   expect(message).toContain('Couleur du flocage : Rouge');
 });

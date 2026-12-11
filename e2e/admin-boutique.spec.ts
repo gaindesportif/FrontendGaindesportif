@@ -38,12 +38,17 @@ async function mockAdmin(
     authenticated?: boolean;
     configured?: boolean;
     category?: string;
+    previewColor?: string;
     role?: 'owner' | 'admin';
   } = {},
 ) {
   let authenticated = options.authenticated ?? true;
   const currentUser = { ...owner, role: options.role ?? 'owner' };
-  let current = { ...structuredClone(product), category: options.category ?? product.category };
+  let current = {
+    ...structuredClone(product),
+    category: options.category ?? product.category,
+    previewColor: options.previewColor ?? null,
+  };
   let ticketCount = 0;
   const categories = structuredClone(defaultCategories);
   await page.route('**/api/categories', (route) => json(route, { items: categories }));
@@ -322,6 +327,37 @@ test('administration : import image direct vers Cloudinary, publication et retra
       (request) => request.path.endsWith('/media/media-recette') && request.method === 'DELETE',
     ),
   ).toBe(true);
+});
+
+test('administration : la couleur du verso est conservée et suggère un flocage lisible', async ({
+  page,
+}) => {
+  const requests = await mockAdmin(page, { previewColor: 'Saumon' });
+  await page.goto(`/administration/produits/${product.id}`);
+  const color = page.getByLabel('Couleur de fond du maillot pour le flocage');
+  const category = page.getByLabel('Catégorie', { exact: true });
+  const save = page.getByRole('button', { name: 'Enregistrer sans publier', exact: true });
+  await expect(color).toHaveValue('Saumon');
+  await save.click();
+  await expect(page.getByText('Informations enregistrées.', { exact: false })).toBeVisible();
+  expect(requests.find((request) => request.method === 'PATCH')?.body?.previewColor).toBe('Saumon');
+
+  await color.selectOption('Bleu marine');
+  await expect(page.getByText('Flocage suggéré · Blanc')).toBeVisible();
+  await color.selectOption('Bleu ciel');
+  await expect(page.getByText('Flocage suggéré · Vert foncé')).toBeVisible();
+  await category.selectOption('equipements');
+  await expect(color).toHaveCount(0);
+  await category.selectOption('maillots');
+  await expect(color).toHaveValue('Bleu ciel');
+  await save.click();
+  await expect(page.getByText('Informations enregistrées.', { exact: false })).toBeVisible();
+  expect(requests.filter((request) => request.method === 'PATCH').at(-1)?.body?.previewColor).toBe(
+    'Bleu ciel',
+  );
+  await page.reload();
+  await expect(color).toHaveValue('Bleu ciel');
+  await expect(page.getByText('Flocage suggéré · Vert foncé')).toBeVisible();
 });
 
 test('administration : erreur d’import image, envoi en attente et retrait avant nouvel essai', async ({

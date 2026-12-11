@@ -2,7 +2,10 @@ import type { Metadata } from 'next';
 import { CatalogueProduct } from '@/components/catalogue/catalogue-product';
 import { fetchCatalogueProduct } from '@/lib/catalogue.server';
 
-type Props = { params: Promise<{ slug: string }> };
+type Props = {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ avis?: string | string[] }>;
+};
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   try {
     const { slug } = await params;
@@ -37,7 +40,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     };
   }
 }
-export default async function ProductPage({ params }: Props) {
-  const { slug } = await params;
-  return <CatalogueProduct key={slug} slug={slug} />;
+export default async function ProductPage({ params, searchParams }: Props) {
+  const [{ slug }, { avis }] = await Promise.all([params, searchParams]);
+  const showReviews = avis === '1';
+  return <CatalogueProduct key={`${slug}:${showReviews}`} slug={slug} showReviews={showReviews} />;
 }
