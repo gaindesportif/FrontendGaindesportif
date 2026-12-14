@@ -27,7 +27,8 @@ self.addEventListener('fetch', (event) => {
     url.origin !== self.location.origin ||
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/admin') ||
-    url.pathname.startsWith('/compte')
+    url.pathname.startsWith('/compte') ||
+    url.pathname.startsWith('/fournisseur/')
   )
     return;
   if (request.mode === 'navigate') {

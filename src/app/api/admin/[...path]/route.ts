@@ -19,6 +19,7 @@ const allowedRoutes: Array<[RegExp, readonly string[]]> = [
   [/^order-notifications\/config$/, ['GET']],
   [/^order-notifications\/(status|subscribe|unsubscribe)$/, ['POST']],
   [new RegExp(`^customer-requests/${ID}/status$`), ['PATCH']],
+  [new RegExp(`^customer-requests/${ID}/flocking-share$`), ['POST']],
   [new RegExp(`^accounts/${ID}$`), ['PATCH', 'DELETE']],
   [/^products$/, ['GET', 'POST']],
   [/^categories$/, ['GET', 'POST']],

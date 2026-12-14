@@ -124,15 +124,19 @@ const fixtureCustomer = {
   locality: 'Quartier de recette',
 };
 
-async function signInFixture(page: Page) {
+async function signInFixture(page: Page, signedIn = true) {
   await page.route('**/api/customer/history', (route) => route.fulfill({ status: 204 }));
   await page.route('**/api/customer/wishlist', (route) => route.fulfill({ json: { items: [] } }));
   await page.route('**/api/customer/config', (route) =>
     route.fulfill({ json: { emailEnabled: false } }),
   );
   await page.route('**/api/customer/auth/me', (route) =>
-    route.fulfill({ json: { user: fixtureCustomer } }),
+    route.fulfill(signedIn ? { json: { user: fixtureCustomer } } : { status: 401, json: {} }),
   );
+  await page.route('**/api/customer/auth/login', (route) => {
+    signedIn = true;
+    return route.fulfill({ json: { user: fixtureCustomer } });
+  });
 }
 
 test('fiche : recto, verso et zoom accessible', async ({ page, isMobile }) => {
@@ -359,13 +363,13 @@ test('fiche : avis nominatifs et fermeture après enregistrement réussi', async
   await expect(trigger).toHaveAccessibleDescription(/4\/5.*1 avis/);
 });
 
-test('fiche maillot : Player, enfant, flocage sur la photo et demande durable', async ({
+test('fiche maillot : le flocage et les options survivent à la connexion et suivent la commande', async ({
   page,
   context,
   isMobile,
 }) => {
   await mockImages(page);
-  await signInFixture(page);
+  await signInFixture(page, false);
   await page.route('**/api/catalogue/produit-test', (route) => route.fulfill({ json: product }));
   await context.route('https://wa.me/**', (route) => route.fulfill({ body: 'WhatsApp simulé' }));
   const attempts: Record<string, unknown>[] = [];
@@ -388,6 +392,7 @@ test('fiche maillot : Player, enfant, flocage sur la photo et demande durable', 
   await sizes.getByRole('radio', { name: '12 ans', exact: true }).check();
   await page.getByLabel('Version du maillot').selectOption('player');
   await page.getByLabel('Couleur', { exact: true }).selectOption('Vert');
+  await page.getByLabel('Quantité', { exact: true }).fill('2');
   const fulfillment = page.getByLabel('Remise de la commande');
   const deliveryTime = 'Livraison sous 24 h après confirmation de la commande.';
   await expect(page.getByText(deliveryTime)).toHaveCount(0);
@@ -480,8 +485,52 @@ test('fiche maillot : Player, enfant, flocage sur la photo et demande durable', 
   await editor.getByRole('button', { name: 'Appliquer le flocage' }).click();
   await expect(editor).toBeHidden();
   await expect(page.getByRole('button', { name: /Modifier · sidy Ndiaye · N° 07/ })).toBeVisible();
+  const pair = page.getByRole('group', { name: 'Recto et verso personnalisés' });
+  await expect(pair.getByRole('img', { name: 'Recto du maillot' })).toHaveAttribute(
+    'src',
+    product.media[0].url,
+  );
+  await expect(pair.getByRole('img', { name: 'Verso du maillot' })).toHaveAttribute(
+    'src',
+    product.media[1].url,
+  );
+  await expect(pair.getByText('sidy Ndiaye', { exact: true })).toHaveAttribute(
+    'style',
+    namePosition!,
+  );
+  await expect(pair.getByText('07', { exact: true })).toHaveAttribute('style', numberPosition!);
+
+  await page.getByRole('link', { name: 'Se connecter pour commander' }).click();
+  await expect(page).toHaveURL(/compte\/connexion/);
+  await page.getByLabel('Adresse e-mail').fill(fixtureCustomer.email);
+  await page.locator('input[name="password"]').fill('recette-commande');
+  await page.getByRole('button', { name: 'Me connecter', exact: true }).click();
+  await expect(page).toHaveURL(/\/boutique\/produit-test$/);
+  await expect(page.getByLabel('Coupe')).toHaveValue('kid');
+  await expect(sizes.getByRole('radio', { name: '12 ans', exact: true })).toBeChecked();
+  await expect(page.getByLabel('Version du maillot')).toHaveValue('player');
+  await expect(page.getByLabel('Couleur', { exact: true })).toHaveValue('Vert');
+  await expect(page.getByLabel('Quantité', { exact: true })).toHaveValue('2');
+  await expect(fulfillment).toHaveValue('delivery');
+  await expect(pair.getByText('sidy Ndiaye', { exact: true })).toHaveAttribute(
+    'style',
+    namePosition!,
+  );
+  await expect(pair.getByText('07', { exact: true })).toHaveAttribute('style', numberPosition!);
+  await expect(pair.getByText('sidy Ndiaye', { exact: true })).toHaveCSS(
+    'color',
+    'rgb(197, 31, 48)',
+  );
+  const gallery = page.getByRole('group', { name: 'Galerie du produit' });
+  await gallery.getByRole('button', { name: 'Voir le verso', exact: true }).press('Enter');
+  await gallery.getByRole('button', { name: 'Agrandir la photo' }).click();
+  const customBack = gallery.getByRole('img', { name: 'Verso du maillot' });
+  await expect(customBack.locator('..')).toHaveCSS('transform', 'matrix(2, 0, 0, 2, 0, 0)');
+  await expect(customBack).toHaveCSS('transform', 'none');
+  await gallery.getByRole('button', { name: 'Recto et verso' }).click();
+  await expect(pair).toBeVisible();
   await expect(page.locator('canvas')).toHaveCount(0);
-  await expect(page.getByText(/Sous-total produits/)).toHaveText(/17\s000 F CFA/);
+  await expect(page.getByText(/Sous-total produits/)).toHaveText(/34\s000 F CFA/);
   const order = page.getByTestId('product-whatsapp');
   await order.click();
   await expect(page.getByRole('alert').filter({ hasText: 'Réseau de recette' })).toBeVisible();
@@ -491,6 +540,7 @@ test('fiche maillot : Player, enfant, flocage sur la photo et demande durable', 
   expect(attempts[0].requestKey).toBe(attempts[1].requestKey);
   expect(attempts[1]).toMatchObject({
     age: 12,
+    quantity: 2,
     edition: 'player',
     fulfillment: 'delivery',
     flocking: { name: 'sidy Ndiaye', number: '07', inkColor: 'rouge' },

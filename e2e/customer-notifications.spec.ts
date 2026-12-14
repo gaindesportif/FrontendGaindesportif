@@ -1,6 +1,8 @@
 import { test, expect, type Page } from './fixtures';
 import AxeBuilder from '@axe-core/playwright';
 const id = '33333333-3333-4333-8333-333333333333';
+const shareToken = 'a'.repeat(43);
+const back = 'https://res.cloudinary.com/gainde-test/image/upload/verso.webp';
 async function setup(page: Page, mailConfigured = true, image?: string, flockingName?: string) {
   let status = 'prepared',
     version = 0;
@@ -12,6 +14,8 @@ async function setup(page: Page, mailConfigured = true, image?: string, flocking
   );
   await page.route('**/api/admin/**', (route) => {
     const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/flocking-share'))
+      return route.fulfill({ status: 201, json: { token: shareToken } });
     if (url.pathname.endsWith('/auth/me'))
       return route.fulfill({
         json: {
@@ -55,7 +59,7 @@ async function setup(page: Page, mailConfigured = true, image?: string, flocking
                       orderDetails: {
                         fulfillment: 'pickup',
                         image: image ?? null,
-                        backImage: null,
+                        backImage: back,
                         flocking: {
                           name: flockingName,
                           number: '07',
@@ -133,6 +137,9 @@ test('demandes : le fournisseur reçoit un lien de photo sans les données du cl
   await context.route(photo, (route) =>
     route.fulfill({ path: 'public/images/senegal-vert.webp', contentType: 'image/webp' }),
   );
+  await context.route(back, (route) =>
+    route.fulfill({ path: 'public/images/senegal-vert.webp', contentType: 'image/webp' }),
+  );
   await setup(page, true, photo, 'sidy Ndiaye');
   await page.goto('/administration/demandes');
   const card = page.getByRole('article').filter({
@@ -142,6 +149,13 @@ test('demandes : le fournisseur reçoit un lien de photo sans les données du cl
     'href',
     photo,
   );
+  const orderedProduct = card.getByRole('region', { name: 'Article commandé' });
+  await expect(orderedProduct.getByRole('img', { name: 'Verso du maillot' })).toHaveAttribute(
+    'src',
+    back,
+  );
+  await expect(orderedProduct.getByText('sidy Ndiaye', { exact: true })).toBeVisible();
+  await expect(orderedProduct.getByText('07', { exact: true })).toBeVisible();
   await card.getByRole('button', { name: 'Partager avec le fournisseur' }).press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Partager avec le fournisseur' });
   const view = dialog.getByRole('link', { name: 'Voir l’image de l’article' });
@@ -151,6 +165,13 @@ test('demandes : le fournisseur reçoit un lien de photo sans les données du cl
   await expect(photoPage).toHaveURL(photo);
   await photoPage.close();
   const content = await dialog.getByLabel('Informations de préparation').inputValue();
+  const personalizedLink = new URL('/fournisseur/flocage/' + shareToken, page.url()).href;
+  await expect(dialog.getByRole('link', { name: 'Voir le verso personnalisé' })).toHaveAttribute(
+    'href',
+    personalizedLink,
+  );
+  expect(content).toContain(personalizedLink);
+  expect(content).not.toContain(back);
   expect(content).toContain(`Voir l’image de l’article\n${photo}`);
   expect(content).toContain('Nom : sidy Ndiaye');
   expect(content).toContain('Numéro : 07');

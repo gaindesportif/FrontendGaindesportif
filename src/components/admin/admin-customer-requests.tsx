@@ -46,6 +46,12 @@ type Entry = {
 type Result = { items: Entry[]; total: number; page: number; mailConfigured: boolean };
 type SupplierPhoto = { label: string; downloadLabel: string; url: string; public: boolean };
 type SupplierShare = { text: string; photos: SupplierPhoto[] };
+type SupplierSelection = { entry: Entry; image: string | null; backImage: string | null };
+type SupplierRequest = {
+  selection: SupplierSelection;
+  share?: SupplierShare;
+  error?: string;
+};
 const legacyTransitions: Record<OrderStatus, OrderStatus[]> = {
   prepared: ['received', 'cancelled'],
   received: ['shipped', 'delivered', 'cancelled'],
@@ -91,17 +97,22 @@ function photoUrl(value: string | null | undefined) {
 }
 
 function supplierShare(
-  entry: Entry,
-  image: string | null,
-  backImage: string | null,
+  { entry, image, backImage }: SupplierSelection,
+  flockingUrl?: string,
 ): SupplierShare {
   const { orderDetails: details } = entry;
   const flocking = details?.flocking;
   const photos = [
     { label: 'Voir l’image de l’article', downloadLabel: 'Télécharger le recto', url: image },
-    { label: 'Voir le verso', downloadLabel: 'Télécharger le verso', url: backImage },
+    {
+      label: flockingUrl ? 'Voir le verso personnalisé' : 'Voir le verso',
+      downloadLabel: 'Télécharger le verso',
+      url: flockingUrl || backImage,
+    },
   ].flatMap(({ label, downloadLabel, url }) =>
-    url ? [{ label, downloadLabel, url, public: url.startsWith('https:') }] : [],
+    url
+      ? [{ label, downloadLabel, url, public: url === flockingUrl || url.startsWith('https:') }]
+      : [],
   );
   const text = [
     'Préparation article · Gaindé Sportif',
@@ -138,7 +149,7 @@ function OrderCard({
 }: {
   entry: Entry;
   onChange: (status: OrderStatus) => void;
-  onShare: (share: SupplierShare) => void;
+  onShare: (selection: SupplierSelection) => void;
 }) {
   const order = entry.orderDetails;
   const client = order?.contact ?? entry.account;
@@ -212,6 +223,19 @@ function OrderCard({
               </p>
             )}
           </div>
+          {order?.flocking && backImage && (
+            <figure className={styles.orderFlocking}>
+              <FlockingPhoto
+                key={backImage}
+                url={backImage}
+                value={order.flocking}
+                light={usesLightFlocking(
+                  order.flockingPreviewColor ?? (entry.productPreviewColor || entry.color),
+                )}
+              />
+              <figcaption>Verso personnalisé</figcaption>
+            </figure>
+          )}
         </section>
         <section className={styles.orderContact} aria-label="Coordonnées client">
           <h3>Client</h3>
@@ -242,18 +266,6 @@ function OrderCard({
           )}
         </section>
       </div>
-      {order?.flocking && backImage && (
-        <details className={styles.orderFlocking}>
-          <summary>Voir le flocage sur le verso</summary>
-          <FlockingPhoto
-            url={backImage}
-            value={order.flocking}
-            light={usesLightFlocking(
-              order.flockingPreviewColor ?? (entry.productPreviewColor || entry.color),
-            )}
-          />
-        </details>
-      )}
       {entry.processingStatus !== 'cancelled' && (
         <OrderProgress status={entry.processingStatus} fulfillment={order?.fulfillment} />
       )}
@@ -265,7 +277,8 @@ function OrderCard({
         <button
           className={`${styles.secondary} button-fill`}
           type="button"
-          onClick={() => onShare(supplierShare(entry, image, backImage))}
+          disabled={Boolean(order?.flocking && entry.processingStatus === 'cancelled')}
+          onClick={() => onShare({ entry, image, backImage })}
         >
           <Share2 size={16} aria-hidden="true" /> Partager avec le fournisseur
         </button>
@@ -294,7 +307,8 @@ export function AdminCustomerRequests({ reference }: { reference?: string }) {
   const [loadError, setLoadError] = useState('');
   const [notice, setNotice] = useState('');
   const [pending, setPending] = useState(false);
-  const [share, setShare] = useState<SupplierShare | null>(null);
+  const [supplierRequest, setSupplierRequest] = useState<SupplierRequest | null>(null);
+  const share = supplierRequest?.share;
   const [shareNotice, setShareNotice] = useState('');
   const [choice, setChoice] = useState<{ entry: Entry; status: OrderStatus } | null>(null);
   useEffect(() => {
@@ -328,6 +342,29 @@ export function AdminCustomerRequests({ reference }: { reference?: string }) {
       document.removeEventListener('visibilitychange', refresh);
     };
   }, [page, reference, revision]);
+
+  async function prepareSupplier(selection: SupplierSelection) {
+    const opened: SupplierRequest = { selection };
+    setShareNotice('');
+    setSupplierRequest(opened);
+    try {
+      let flockingUrl: string | undefined;
+      if (selection.entry.orderDetails?.flocking && selection.backImage) {
+        const { token } = await adminFetch<{ token: string }>(
+          `customer-requests/${selection.entry.id}/flocking-share`,
+          { method: 'POST', body: '{}' },
+        );
+        if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new Error('Lien invalide');
+        flockingUrl = new URL(`/fournisseur/flocage/${token}`, window.location.origin).href;
+      }
+      const share = supplierShare(selection, flockingUrl);
+      setSupplierRequest((current) => (current === opened ? { selection, share } : current));
+    } catch (error) {
+      setSupplierRequest((current) =>
+        current === opened ? { selection, error: adminError(error) } : current,
+      );
+    }
+  }
 
   async function copySupplier() {
     if (!share) return;
@@ -439,10 +476,7 @@ export function AdminCustomerRequests({ reference }: { reference?: string }) {
         <OrderCard
           key={entry.id}
           entry={entry}
-          onShare={(supplier) => {
-            setShare(supplier);
-            setShareNotice('');
-          }}
+          onShare={(selection) => void prepareSupplier(selection)}
           onChange={(status) => {
             setError('');
             setChoice({ entry, status });
@@ -473,50 +507,69 @@ export function AdminCustomerRequests({ reference }: { reference?: string }) {
         </div>
       )}
       <Dialog
-        open={!!share}
-        onClose={() => setShare(null)}
+        open={!!supplierRequest}
+        onClose={() => setSupplierRequest(null)}
         title="Partager avec le fournisseur"
         className={styles.supplierDialog}
       >
         <h2>Fiche fournisseur</h2>
-        <label className={styles.field}>
-          Informations de préparation
-          <textarea className={styles.supplierText} readOnly rows={9} value={share?.text ?? ''} />
-        </label>
-        {!!share?.photos.length && (
-          <ul className={styles.supplierPhotos}>
-            {share.photos.map(({ label, downloadLabel, url, public: isPublic }) => (
-              <li key={label}>
-                <a href={url} target="_blank" rel="noopener noreferrer">
-                  {label}
-                </a>
-                {!isPublic && (
-                  <a href={url} download>
-                    {downloadLabel}
-                  </a>
-                )}
-              </li>
-            ))}
-          </ul>
+        {supplierRequest?.error ? (
+          <>
+            <p role="alert" className={styles.error}>
+              {supplierRequest.error}
+            </p>
+            <button
+              className={styles.button}
+              type="button"
+              onClick={() => void prepareSupplier(supplierRequest.selection)}
+            >
+              Réessayer
+            </button>
+          </>
+        ) : !share ? (
+          <p role="status">Préparation du lien fournisseur…</p>
+        ) : (
+          <>
+            <label className={styles.field}>
+              Informations de préparation
+              <textarea className={styles.supplierText} readOnly rows={9} value={share.text} />
+            </label>
+            {!!share?.photos.length && (
+              <ul className={styles.supplierPhotos}>
+                {share.photos.map(({ label, downloadLabel, url, public: isPublic }) => (
+                  <li key={label}>
+                    <a href={url} target="_blank" rel="noopener noreferrer">
+                      {label}
+                    </a>
+                    {!isPublic && (
+                      <a href={url} download>
+                        {downloadLabel}
+                      </a>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {share?.photos.some((photo) => !photo.public) && (
+              <p className={styles.hint}>
+                Téléchargez les photos locales pour les joindre au message WhatsApp.
+              </p>
+            )}
+            <div className={styles.actions}>
+              <button
+                className={`${styles.secondary} button-fill`}
+                type="button"
+                onClick={() => void copySupplier()}
+              >
+                Copier
+              </button>
+              <button className={styles.button} type="button" onClick={() => void shareSupplier()}>
+                Partager
+              </button>
+            </div>
+            {shareNotice && <p role="status">{shareNotice}</p>}
+          </>
         )}
-        {share?.photos.some((photo) => !photo.public) && (
-          <p className={styles.hint}>
-            Téléchargez les photos locales pour les joindre au message WhatsApp.
-          </p>
-        )}
-        <div className={styles.actions}>
-          <button
-            className={`${styles.secondary} button-fill`}
-            type="button"
-            onClick={() => void copySupplier()}
-          >
-            Copier
-          </button>
-          <button className={styles.button} type="button" onClick={() => void shareSupplier()}>
-            Partager
-          </button>
-        </div>
-        {shareNotice && <p role="status">{shareNotice}</p>}
       </Dialog>
       <Dialog
         open={!!choice}

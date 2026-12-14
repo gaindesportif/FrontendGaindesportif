@@ -565,7 +565,7 @@ function EmailVerification({ user }: { user: CustomerUser }) {
     </div>
   );
 }
-function Profile({ user }: { user: CustomerUser }) {
+function Profile({ user, resumeOrder }: { user: CustomerUser; resumeOrder?: string }) {
   const { refresh } = useCustomer();
   const router = useRouter();
   const [pending, setPending] = useState('');
@@ -631,9 +631,14 @@ function Profile({ user }: { user: CustomerUser }) {
         </p>
       )}
       {success && (
-        <p className={styles.success} role="status">
-          {success}
-        </p>
+        <div className={styles.success}>
+          <p role="status">{success}</p>
+          {resumeOrder && (
+            <Link className={styles.textLink} href={resumeOrder}>
+              Reprendre ma commande
+            </Link>
+          )}
+        </div>
       )}
       <section className={styles.panel} aria-labelledby="profile-info">
         <h2 id="profile-info">Mes informations</h2>
@@ -740,7 +745,13 @@ const tabs = [
   { id: 'requests', label: 'Mes commandes' },
   { id: 'profile', label: 'Mon profil' },
 ] as const;
-export function AccountDashboard({ initialTab = 'favorites' }: { initialTab?: string }) {
+export function AccountDashboard({
+  initialTab = 'favorites',
+  resumeOrder,
+}: {
+  initialTab?: string;
+  resumeOrder?: string;
+}) {
   const router = useRouter();
   const { user, status, error, refresh, logout } = useCustomer();
   const [tab, setTab] = useState<(typeof tabs)[number]['id']>(
@@ -831,7 +842,7 @@ export function AccountDashboard({ initialTab = 'favorites' }: { initialTab?: st
             ) : tab === 'requests' ? (
               <WhatsappRequests userId={user.id} reviewPrompts={reviewPrompts} />
             ) : (
-              <Profile user={user} />
+              <Profile user={user} resumeOrder={resumeOrder} />
             )}
           </div>
         </>

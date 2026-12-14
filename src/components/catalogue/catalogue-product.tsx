@@ -34,6 +34,11 @@ import {
 } from '@/lib/boutique-order';
 import { FlockingPhoto } from './flocking-photo';
 import { ProductReviews } from './product-reviews';
+import {
+  readProductOrderDraft,
+  writeProductOrderDraft,
+  type ProductOrderDraft,
+} from './product-order-draft';
 import { CatalogueImage } from './catalogue-image';
 import styles from './catalogue.module.css';
 import { SaveProductButton } from './save-product-button';
@@ -42,63 +47,112 @@ import { Dialog } from '@/components/dialog';
 import { useCustomer } from '@/components/account/customer-provider';
 import { customerError, customerFetch } from '@/lib/customer-client';
 
-function ProductGallery({ product }: { product: PublicProduct }) {
+function ProductGallery({
+  product,
+  flocking,
+}: {
+  product: PublicProduct;
+  flocking: OrderFlocking | null;
+}) {
   const media = [...product.media].sort((a, b) => {
     const order = (view: typeof a.view) => (view === 'front' ? 0 : view === 'back' ? 1 : 2);
     return order(a.view) - order(b.view) || a.position - b.position;
   });
   const [selectedId, setSelectedId] = useState(media[0].id);
   const [zoom, setZoom] = useState(false);
+  const [browsedFlocking, setBrowsedFlocking] = useState<OrderFlocking | null>(null);
   const selected = media.find((item) => item.id === selectedId) || media[0];
+  const back = media.find(({ view }) => view === 'back');
+  const showPair = flocking && back && browsedFlocking !== flocking;
+  const personalizedView = flocking && selected.view === 'back';
   return (
-    <div className={styles.gallery} role="group" aria-label="Galerie du produit">
-      <div
-        className={styles.mainMedia}
-        data-zoom={zoom}
-        onPointerMove={(event) => {
-          if (event.pointerType !== 'mouse') return;
-          const rect = event.currentTarget.getBoundingClientRect();
-          event.currentTarget.style.setProperty(
-            '--zoom-x',
-            `${((event.clientX - rect.left) / rect.width) * 100}%`,
-          );
-          event.currentTarget.style.setProperty(
-            '--zoom-y',
-            `${((event.clientY - rect.top) / rect.height) * 100}%`,
-          );
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') setZoom(false);
-        }}
-      >
-        <CatalogueImage
-          key={selected.id}
-          media={{ ...selected, alt: selected.alt || product.name }}
-          sizes="(max-width:650px) 90vw,50vw"
-          priority
-        />
-        <button
-          type="button"
-          className={styles.zoomButton}
-          aria-label={zoom ? 'Réduire le zoom' : 'Agrandir la photo'}
-          aria-pressed={zoom}
-          onClick={(event) => {
-            event.currentTarget.parentElement?.style.removeProperty('--zoom-x');
-            event.currentTarget.parentElement?.style.removeProperty('--zoom-y');
-            setZoom(!zoom);
+    <div
+      id="product-gallery"
+      className={styles.gallery}
+      role="group"
+      aria-label="Galerie du produit"
+    >
+      {showPair ? (
+        <div className={styles.flockingPair} role="group" aria-label="Recto et verso personnalisés">
+          <figure>
+            <div className={styles.flockingFront}>
+              <CatalogueImage
+                media={{ ...media[0], alt: 'Recto du maillot' }}
+                sizes="(max-width:650px) 45vw,25vw"
+              />
+            </div>
+            <figcaption>Recto</figcaption>
+          </figure>
+          <figure>
+            <FlockingPhoto key={back.id} url={back.url} value={flocking} />
+            <figcaption>Verso avec flocage</figcaption>
+          </figure>
+        </div>
+      ) : (
+        <div
+          className={styles.mainMedia}
+          data-zoom={zoom}
+          onPointerMove={(event) => {
+            if (event.pointerType !== 'mouse') return;
+            const rect = event.currentTarget.getBoundingClientRect();
+            event.currentTarget.style.setProperty(
+              '--zoom-x',
+              `${((event.clientX - rect.left) / rect.width) * 100}%`,
+            );
+            event.currentTarget.style.setProperty(
+              '--zoom-y',
+              `${((event.clientY - rect.top) / rect.height) * 100}%`,
+            );
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') setZoom(false);
           }}
         >
-          {zoom ? <ZoomOut size={21} /> : <ZoomIn size={21} />}
-        </button>
-      </div>
+          {personalizedView ? (
+            <FlockingPhoto key={selected.id} url={selected.url} value={flocking} />
+          ) : (
+            <CatalogueImage
+              key={selected.id}
+              media={{ ...selected, alt: selected.alt || product.name }}
+              sizes="(max-width:650px) 90vw,50vw"
+              priority
+            />
+          )}
+          <button
+            type="button"
+            className={styles.zoomButton}
+            aria-label={zoom ? 'Réduire le zoom' : 'Agrandir la photo'}
+            aria-pressed={zoom}
+            onClick={(event) => {
+              event.currentTarget.parentElement?.style.removeProperty('--zoom-x');
+              event.currentTarget.parentElement?.style.removeProperty('--zoom-y');
+              setZoom(!zoom);
+            }}
+          >
+            {zoom ? <ZoomOut size={21} /> : <ZoomIn size={21} />}
+          </button>
+        </div>
+      )}
       {media.length > 1 && (
         <div className={styles.thumbnails} role="group" aria-label="Choisir une photo">
+          {flocking && !showPair && (
+            <button
+              type="button"
+              className={styles.thumbnail}
+              onClick={() => {
+                setZoom(false);
+                setBrowsedFlocking(null);
+              }}
+            >
+              Recto et verso
+            </button>
+          )}
           {media.map((item, index) => (
             <button
               type="button"
               key={item.id}
               className={styles.thumbnail}
-              aria-pressed={item.id === selected.id}
+              aria-pressed={!showPair && item.id === selected.id}
               aria-label={
                 item.view === 'front'
                   ? 'Voir le recto'
@@ -109,6 +163,7 @@ function ProductGallery({ product }: { product: PublicProduct }) {
               onClick={() => {
                 setZoom(false);
                 setSelectedId(item.id);
+                setBrowsedFlocking(flocking);
               }}
             >
               <CatalogueImage media={{ ...item, alt: '' }} sizes="74px" />
@@ -117,10 +172,12 @@ function ProductGallery({ product }: { product: PublicProduct }) {
           ))}
         </div>
       )}
-      <p className={styles.caption} aria-live="polite">
-        Photo {media.indexOf(selected) + 1} sur {media.length}
-        {selected.alt ? ` · ${selected.alt}` : ''}
-      </p>
+      {!showPair && (
+        <p className={styles.caption} aria-live="polite">
+          Photo {media.indexOf(selected) + 1} sur {media.length}
+          {selected.alt ? ` · ${selected.alt}` : ''}
+        </p>
+      )}
     </div>
   );
 }
@@ -169,22 +226,32 @@ function SizeChoices({
   );
 }
 
-function ProductRequest({ product }: { product: PublicProduct }) {
+function ProductRequest({
+  product,
+  draft,
+  appliedFlocking,
+  onApplyFlocking,
+}: {
+  product: PublicProduct;
+  draft: ProductOrderDraft;
+  appliedFlocking: OrderFlocking | null;
+  onApplyFlocking: (value: OrderFlocking | null) => void;
+}) {
   const { user, status } = useCustomer();
   const identity = useRef(user?.id);
   useLayoutEffect(() => {
     identity.current = user?.id;
   }, [user?.id]);
-  const [size, setSize] = useState('');
-  const [color, setColor] = useState(product.colors.length === 1 ? product.colors[0] : '');
-  const [quantity, setQuantity] = useState('1');
-  const [kid, setKid] = useState(false);
-  const [age, setAge] = useState('');
-  const [edition, setEdition] = useState<'fan' | 'player'>('fan');
-  const [fulfillment, setFulfillment] = useState<'pickup' | 'delivery'>('pickup');
-  const [withFlocking, setWithFlocking] = useState(false);
+  const [size, setSize] = useState(draft.size);
+  const [color, setColor] = useState(draft.color);
+  const [quantity, setQuantity] = useState(draft.quantity);
+  const [kid, setKid] = useState(draft.kid);
+  const [age, setAge] = useState(draft.age);
+  const [edition, setEdition] = useState(draft.edition);
+  const [fulfillment, setFulfillment] = useState(draft.fulfillment);
+  const [withFlocking, setWithFlocking] = useState(draft.withFlocking);
   const [editorOpen, setEditorOpen] = useState(false);
-  const [flocking, setFlocking] = useState<OrderFlocking>(defaultFlocking);
+  const [flocking, setFlocking] = useState<OrderFlocking>(draft.flocking ?? defaultFlocking);
   const [pending, setPending] = useState(false);
   const submitting = useRef(false);
   const attempt = useRef<{ payload: string; key: string; accountId: string } | null>(null);
@@ -213,22 +280,36 @@ function ProductRequest({ product }: { product: PublicProduct }) {
   const validQuantity = Number.isInteger(amount) && amount >= 1 && amount <= maximum;
   const missingOptions =
     (kid ? !age : product.sizes.length > 0 && !size) || (product.colors.length > 0 && !color);
-  const validFlocking =
-    !includeFlocking || (validFlockingName(flocking.name) && validFlockingNumber(flocking.number));
+  const canApplyFlocking = validFlockingName(flocking.name) && validFlockingNumber(flocking.number);
+  const orderFlocking = includeFlocking ? appliedFlocking : null;
+  const validFlocking = !includeFlocking || Boolean(orderFlocking);
   const payload = {
     productId: product.id,
     quantity: amount,
     ...(kid ? { age: Number(age) } : size ? { size } : {}),
     ...(color ? { color } : {}),
     ...(isJersey ? { edition } : {}),
-    ...(includeFlocking
-      ? { withFlocking: true, flocking: { ...flocking, name: flocking.name.trim(), inkColor } }
-      : {}),
+    ...(orderFlocking ? { withFlocking: true, flocking: orderFlocking } : {}),
     fulfillment,
   };
   const serialized = JSON.stringify(payload);
   const currentOrder =
     prepared?.payload === serialized && prepared.accountId === user?.id ? prepared : null;
+  const productPath = '/boutique/' + product.slug;
+
+  function saveDraft() {
+    writeProductOrderDraft(product.id, {
+      size,
+      color,
+      quantity,
+      kid,
+      age,
+      edition,
+      fulfillment,
+      withFlocking,
+      flocking: orderFlocking,
+    });
+  }
 
   async function prepare(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -273,10 +354,12 @@ function ProductRequest({ product }: { product: PublicProduct }) {
           ...(isJersey ? [`Version : ${edition === 'player' ? 'Player' : 'Fan'}`] : []),
           ...(kid ? [`Taille enfant : ${age} ans`] : size ? [`Taille : ${size}`] : []),
           ...(color ? [`Couleur : ${color}`] : []),
-          ...(includeFlocking
+          ...(orderFlocking
             ? [
-                `Flocage : ${flocking.name.trim()} · N° ${flocking.number}`,
-                `Couleur du flocage : ${flockingInks[inkColor].label}`,
+                `Flocage : ${orderFlocking.name} · N° ${orderFlocking.number}`,
+                ...(orderFlocking.inkColor
+                  ? [`Couleur du flocage : ${flockingInks[orderFlocking.inkColor].label}`]
+                  : []),
               ]
             : []),
           ...(fulfillment === 'delivery'
@@ -287,6 +370,7 @@ function ProductRequest({ product }: { product: PublicProduct }) {
         ].join('\n'),
       );
       setPrepared({ id: result.id, url: whatsapp.href, payload: serialized, accountId });
+      writeProductOrderDraft(product.id, null);
       if (tab && !tab.closed) tab.location.replace(whatsapp.href);
       else window.location.assign(whatsapp.href);
     } catch (error) {
@@ -389,6 +473,7 @@ function ProductRequest({ product }: { product: PublicProduct }) {
                     onChange={() => {
                       setWithFlocking(personalized);
                       if (personalized) setEditorOpen(true);
+                      else onApplyFlocking(null);
                     }}
                   />
                   <span className={styles.flockingOptionTop}>
@@ -410,10 +495,15 @@ function ProductRequest({ product }: { product: PublicProduct }) {
                 onClick={() => setEditorOpen(true)}
               >
                 <Type size={17} aria-hidden="true" />
-                {validFlocking
-                  ? `Modifier · ${flocking.name.trim()} · N° ${flocking.number}`
+                {orderFlocking
+                  ? `Modifier · ${orderFlocking.name} · N° ${orderFlocking.number}`
                   : 'Personnaliser le flocage'}
               </button>
+            )}
+            {orderFlocking && (
+              <a className={styles.textLink} href="#product-gallery">
+                Voir le recto et le verso personnalisés
+              </a>
             )}
           </fieldset>
         )}
@@ -492,12 +582,17 @@ function ProductRequest({ product }: { product: PublicProduct }) {
           ) : !user ? (
             <Link
               className="button button-dark"
-              href={`/compte/connexion?next=${encodeURIComponent('/boutique/' + product.slug)}`}
+              href={`/compte/connexion?next=${encodeURIComponent(productPath)}`}
+              onClick={saveDraft}
             >
               Se connecter pour commander
             </Link>
           ) : !completeContact ? (
-            <Link className="button button-dark" href="/compte?onglet=profile">
+            <Link
+              className="button button-dark"
+              href={`/compte?onglet=profile&next=${encodeURIComponent(productPath)}`}
+              onClick={saveDraft}
+            >
               Compléter mes coordonnées
             </Link>
           ) : currentOrder ? (
@@ -560,7 +655,9 @@ function ProductRequest({ product }: { product: PublicProduct }) {
               className={styles.printEditor}
               onSubmit={(event) => {
                 event.preventDefault();
-                if (validFlocking) setEditorOpen(false);
+                if (!canApplyFlocking) return;
+                onApplyFlocking({ ...flocking, name: flocking.name.trim(), inkColor });
+                setEditorOpen(false);
               }}
             >
               <div className={styles.selectionGrid}>
@@ -639,7 +736,7 @@ function ProductRequest({ product }: { product: PublicProduct }) {
                   Recentrer
                 </button>
               </div>
-              <button type="submit" className="button button-dark" disabled={!validFlocking}>
+              <button type="submit" className="button button-dark" disabled={!canApplyFlocking}>
                 Appliquer le flocage
               </button>
             </form>
@@ -690,52 +787,65 @@ export function CatalogueProduct({ slug, showReviews }: { slug: string; showRevi
         </>
       )}
       {resource.state === 'ready' && (
-        <div className={styles.product}>
-          <CustomerProductActivity productId={resource.data.id} />
-          <ProductGallery key={resource.data.id} product={resource.data} />
-          <div className={styles.productInfo}>
-            <header>
-              <Link href="/boutique" className={styles.category}>
-                {resource.data.categoryLabel || catalogueCategoryLabel(resource.data.category)}{' '}
-                <ArrowUpRight size={12} className="inline" aria-hidden="true" />
-              </Link>
-              <h1 id="product-title" className={styles.productTitle}>
-                {resource.data.name}
-              </h1>
-              <p className={styles.productPrice}>
-                {resource.data.playerPriceXof ? 'Dès ' : ''}
-                {formatXof(resource.data.priceXof)}
-              </p>
-              <ProductReviews
-                key={resource.data.id}
-                product={resource.data}
-                initiallyOpen={showReviews}
-              />
-            </header>
-            {resource.data.description && (
-              <p className={styles.description}>{resource.data.description}</p>
-            )}
-            {!!resource.data.stockQuantity && resource.data.availability !== 'unavailable' && (
-              <p className="small">
-                {resource.data.stockQuantity} article{resource.data.stockQuantity > 1 ? 's' : ''} en
-                stock au total
-              </p>
-            )}
-            <ProductRequest
-              key={`${resource.data.id}-${resource.data.updatedAt}`}
-              product={resource.data}
-            />
-            <SaveProductButton product={resource.data} showLabel />
-            <details className={styles.details}>
-              <summary>Comment commander</summary>
-              <p>
-                La demande est préparée avec le produit, son prix affiché et vos choix. Les tailles
-                et couleurs proposées sont à confirmer avec notre équipe.
-              </p>
-            </details>
-          </div>
-        </div>
+        <AvailableProduct
+          key={`${resource.data.id}-${resource.data.updatedAt}`}
+          product={resource.data}
+          showReviews={showReviews}
+        />
       )}
     </section>
+  );
+}
+
+function AvailableProduct({
+  product,
+  showReviews,
+}: {
+  product: PublicProduct;
+  showReviews?: boolean;
+}) {
+  const [draft] = useState(() => readProductOrderDraft(product));
+  const [appliedFlocking, setAppliedFlocking] = useState(draft.flocking);
+  return (
+    <div className={styles.product}>
+      <CustomerProductActivity productId={product.id} />
+      <ProductGallery product={product} flocking={appliedFlocking} />
+      <div className={styles.productInfo}>
+        <header>
+          <Link href="/boutique" className={styles.category}>
+            {product.categoryLabel || catalogueCategoryLabel(product.category)}{' '}
+            <ArrowUpRight size={12} className="inline" aria-hidden="true" />
+          </Link>
+          <h1 id="product-title" className={styles.productTitle}>
+            {product.name}
+          </h1>
+          <p className={styles.productPrice}>
+            {product.playerPriceXof ? 'Dès ' : ''}
+            {formatXof(product.priceXof)}
+          </p>
+          <ProductReviews product={product} initiallyOpen={showReviews} />
+        </header>
+        {product.description && <p className={styles.description}>{product.description}</p>}
+        {!!product.stockQuantity && product.availability !== 'unavailable' && (
+          <p className="small">
+            {product.stockQuantity} article{product.stockQuantity > 1 ? 's' : ''} en stock au total
+          </p>
+        )}
+        <ProductRequest
+          product={product}
+          draft={draft}
+          appliedFlocking={appliedFlocking}
+          onApplyFlocking={setAppliedFlocking}
+        />
+        <SaveProductButton product={product} showLabel />
+        <details className={styles.details}>
+          <summary>Comment commander</summary>
+          <p>
+            La demande est préparée avec le produit, son prix affiché et vos choix. Les tailles et
+            couleurs proposées sont à confirmer avec notre équipe.
+          </p>
+        </details>
+      </div>
+    </div>
   );
 }

@@ -224,6 +224,48 @@
   }
   .gallery {
     min-width: 0;
+    scroll-margin-top: 7rem;
+  }
+  .flockingPair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: clamp(0.5rem, 1.3vw, 1rem);
+  }
+  .flockingPair figure {
+    margin: 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 0.7rem;
+    background: #fffdf7;
+  }
+  .flockingPair figure > div {
+    border-radius: 0;
+  }
+  .flockingPair figure img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .flockingFront {
+    position: relative;
+    aspect-ratio: 1;
+  }
+  .flockingFront img {
+    object-fit: contain;
+  }
+  .flockingPair figcaption {
+    padding: 0.5rem 0.6rem;
+    text-align: center;
+    font-size: 0.85rem;
+    font-weight: 700;
+  }
+  .supplierFlockingPage {
+    width: min(38rem, calc(100% - 2rem));
+    margin: 2.5rem auto;
+  }
+  .supplierFlockingPage h1 {
+    margin: 0.5rem 0 1.25rem;
   }
   .mainMedia {
     position: relative;
@@ -603,15 +645,15 @@
     border-radius: 1.15rem;
     background: #ecece4;
   }
-  .mainMedia img {
+  .mainMedia > :is(img, .printPhoto) {
     transform-origin: var(--zoom-x, 50%) var(--zoom-y, 50%);
     transition: transform 220ms ease;
   }
-  .mainMedia[data-zoom='true'] img {
+  .mainMedia[data-zoom='true'] > :is(img, .printPhoto) {
     transform: scale(2);
   }
   @media (hover: hover) and (pointer: fine) {
-    .mainMedia:hover img {
+    .mainMedia:hover > :is(img, .printPhoto) {
       transform: scale(2);
     }
   }

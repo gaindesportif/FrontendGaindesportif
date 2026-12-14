@@ -73,6 +73,7 @@ export function FlockingPhoto({
         src={url}
         alt="Verso du maillot"
         draggable={false}
+        referrerPolicy="no-referrer"
         onLoad={({ currentTarget }) =>
           setAspectRatio(currentTarget.naturalWidth / currentTarget.naturalHeight)
         }
