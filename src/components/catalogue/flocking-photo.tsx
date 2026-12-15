@@ -74,55 +74,58 @@ export function FlockingPhoto({
         alt="Verso du maillot"
         draggable={false}
         referrerPolicy="no-referrer"
-        onLoad={({ currentTarget }) =>
-          setAspectRatio(currentTarget.naturalWidth / currentTarget.naturalHeight)
+        onLoad={
+          onMove
+            ? ({ currentTarget }) =>
+                setAspectRatio(currentTarget.naturalWidth / currentTarget.naturalHeight)
+            : undefined
         }
         onError={() => setFailed(true)}
       />
-      {aspectRatio > 0 &&
-        (['namePosition', 'numberPosition'] as const).map((layer) => {
-          const name = layer === 'namePosition';
-          const position = value[layer];
-          const text = name ? value.name : value.number;
-          const style = { left: position.x + '%', top: position.y + '%' };
-          if (!text) return null;
-          if (!onMove)
-            return (
-              <span key={layer} className={styles.printLayer} data-name={name} style={style}>
-                {text}
-              </span>
-            );
+      {/* Le cadre prend sa hauteur de l’image, même si elle se charge avant JavaScript. */}
+      {(['namePosition', 'numberPosition'] as const).map((layer) => {
+        const name = layer === 'namePosition';
+        const position = value[layer];
+        const text = name ? value.name : value.number;
+        const style = { left: position.x + '%', top: position.y + '%' };
+        if (!text) return null;
+        if (!onMove)
           return (
-            <button
-              key={layer}
-              type="button"
-              className={styles.printLayer}
-              data-name={name}
-              style={style}
-              aria-label={name ? 'Position du nom' : 'Position du numéro'}
-              aria-describedby="print-instructions"
-              data-layer={layer}
-              onKeyDown={(event) => {
-                const directions: Record<string, [number, number]> = {
-                  ArrowLeft: [-1, 0],
-                  ArrowRight: [1, 0],
-                  ArrowUp: [0, -1],
-                  ArrowDown: [0, 1],
-                };
-                const direction = directions[event.key];
-                if (!direction) return;
-                event.preventDefault();
-                const step = event.shiftKey ? 5 : 1;
-                onMove(layer, {
-                  x: limit(position.x + direction[0] * step, 'x'),
-                  y: limit(position.y + direction[1] * step, 'y'),
-                });
-              }}
-            >
+            <span key={layer} className={styles.printLayer} data-name={name} style={style}>
               {text}
-            </button>
+            </span>
           );
-        })}
+        return (
+          <button
+            key={layer}
+            type="button"
+            className={styles.printLayer}
+            data-name={name}
+            style={style}
+            aria-label={name ? 'Position du nom' : 'Position du numéro'}
+            aria-describedby="print-instructions"
+            data-layer={layer}
+            onKeyDown={(event) => {
+              const directions: Record<string, [number, number]> = {
+                ArrowLeft: [-1, 0],
+                ArrowRight: [1, 0],
+                ArrowUp: [0, -1],
+                ArrowDown: [0, 1],
+              };
+              const direction = directions[event.key];
+              if (!direction) return;
+              event.preventDefault();
+              const step = event.shiftKey ? 5 : 1;
+              onMove(layer, {
+                x: limit(position.x + direction[0] * step, 'x'),
+                y: limit(position.y + direction[1] * step, 'y'),
+              });
+            }}
+          >
+            {text}
+          </button>
+        );
+      })}
     </div>
   );
 }
