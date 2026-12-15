@@ -5,6 +5,7 @@ import { readBoundedBody } from '@/lib/bounded-json.server';
 import { backendClientHeaders } from '@/lib/backend-request.server';
 import {
   CUSTOMER_PASSWORD_MIN_LENGTH,
+  customerCheckoutSchema,
   customerConfigSchema,
   customerHistorySchema,
   customerRequestsSchema,
@@ -271,11 +272,7 @@ async function proxy(request: NextRequest, context: Context) {
     if (path === 'history/settings') return json(z.object({ enabled: z.boolean() }).parse(data));
     if (path === 'history') return json(customerHistorySchema.parse(data));
     if (path === 'requests') return json(customerRequestsSchema.parse(data));
-    if (path === 'requests/checkout')
-      return json(
-        z.object({ id: z.uuid(), unitPriceXof: z.number().int().positive() }).parse(data),
-        201,
-      );
+    if (path === 'requests/checkout') return json(customerCheckoutSchema.parse(data), 201);
     if (path === 'reviews') return json(z.object({ ok: z.literal(true) }).parse(data), 201);
     if (path.startsWith('reviews/')) return json(ownReviewSchema.parse(data));
     throw new Error();

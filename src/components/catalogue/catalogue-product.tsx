@@ -45,7 +45,7 @@ import { SaveProductButton } from './save-product-button';
 import { CustomerProductActivity } from './customer-product-activity';
 import { Dialog } from '@/components/dialog';
 import { useCustomer } from '@/components/account/customer-provider';
-import { customerError, customerFetch } from '@/lib/customer-client';
+import { customerError, customerFetch, type CheckoutResponse } from '@/lib/customer-client';
 
 function ProductGallery({
   product,
@@ -331,19 +331,19 @@ function ProductRequest({
     try {
       if (attempt.current?.payload !== serialized || attempt.current.accountId !== accountId)
         attempt.current = { payload: serialized, key: crypto.randomUUID(), accountId };
-      const result = await customerFetch<{ id: string; unitPriceXof: number }>(
-        'requests/checkout',
-        {
-          method: 'POST',
-          body: JSON.stringify({ ...payload, requestKey: attempt.current.key }),
-        },
-      );
+      const result = await customerFetch<CheckoutResponse>('requests/checkout', {
+        method: 'POST',
+        body: JSON.stringify({ ...payload, requestKey: attempt.current.key }),
+      });
       if (identity.current !== accountId) {
         tab?.close();
         return;
       }
       const whatsapp = new URL(contactDetails.whatsapp);
       const photo = product.media.find((item) => item.view === 'front') ?? product.media[0];
+      const flockingPhoto = result.flockingShareToken
+        ? new URL(`/fournisseur/flocage/${result.flockingShareToken}`, window.location.origin).href
+        : null;
       whatsapp.searchParams.set(
         'text',
         [
@@ -367,6 +367,7 @@ function ProductRequest({
             : ['Retrait']),
           `Sous-total produits : ${formatXof(result.unitPriceXof * amount)}`,
           `Photo : ${photo.url}`,
+          ...(flockingPhoto ? [`Verso avec flocage : ${flockingPhoto}`] : []),
         ].join('\n'),
       );
       setPrepared({ id: result.id, url: whatsapp.href, payload: serialized, accountId });

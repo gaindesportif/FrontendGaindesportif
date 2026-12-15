@@ -3,11 +3,19 @@ import AxeBuilder from '@axe-core/playwright';
 const id = '33333333-3333-4333-8333-333333333333';
 const shareToken = 'a'.repeat(43);
 const back = 'https://res.cloudinary.com/gainde-test/image/upload/verso.webp';
-async function setup(page: Page, mailConfigured = true, image?: string, flockingName?: string) {
+async function setup(
+  page: Page,
+  mailConfigured = true,
+  image?: string,
+  flockingName?: string,
+  role: 'admin' | 'owner' = 'admin',
+) {
   let status = 'prepared',
     version = 0;
   let unavailable = false;
+  let deleted = false;
   const updates: unknown[] = [];
+  const deletions: string[] = [];
   const references: (string | null)[] = [];
   await page.route('**/api/customer/**', (route) =>
     route.fulfill({ status: 401, json: { message: 'Session requise.' } }),
@@ -23,12 +31,22 @@ async function setup(page: Page, mailConfigured = true, image?: string, flocking
             id: '11111111-1111-4111-8111-111111111111',
             username: 'recette',
             displayName: 'Équipe recette',
-            role: 'admin',
+            role,
             active: true,
             createdAt: '2026-10-21T00:00:00Z',
           },
         },
       });
+    if (route.request().method() === 'DELETE') {
+      deletions.push(url.pathname);
+      if (unavailable)
+        return route.fulfill({
+          status: 503,
+          json: { message: 'Service indisponible. Réessayez.' },
+        });
+      deleted = true;
+      return route.fulfill({ status: 204 });
+    }
     if (route.request().method() === 'PATCH') {
       const body = route.request().postDataJSON();
       updates.push(body);
@@ -45,7 +63,7 @@ async function setup(page: Page, mailConfigured = true, image?: string, flocking
     }
     const reference = url.searchParams.get('reference');
     if (url.pathname.endsWith('/customer-requests')) references.push(reference);
-    const found = !reference || reference === id;
+    const found = !deleted && (!reference || reference === id);
     return route.fulfill({
       json: {
         items: found
@@ -93,9 +111,13 @@ async function setup(page: Page, mailConfigured = true, image?: string, flocking
   });
   return {
     updates,
+    deletions,
     references,
     fail: () => {
       unavailable = true;
+    },
+    recover: () => {
+      unavailable = false;
     },
   };
 }
@@ -127,6 +149,48 @@ test('demandes : statut confirmé explicitement, e-mail annoncé en attente et c
   await expect(
     page.getByRole('button', { name: 'Confirmer la remise', exact: true }),
   ).toBeVisible();
+});
+
+test('demandes : un administrateur classique ne peut pas supprimer une commande', async ({
+  page,
+}) => {
+  const mock = await setup(page);
+  await page.goto('/administration/demandes');
+  await expect(page.getByRole('heading', { name: 'Article synthétique de recette' })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Supprimer la commande', exact: true }),
+  ).toHaveCount(0);
+  expect(mock.deletions).toEqual([]);
+});
+
+test('demandes : le propriétaire confirme la suppression et peut réessayer après une panne', async ({
+  page,
+}) => {
+  const mock = await setup(page, true, undefined, undefined, 'owner');
+  await page.goto(`/administration/demandes?reference=${id}`);
+  const remove = page.getByRole('button', { name: 'Supprimer la commande', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Supprimer la commande' });
+  await remove.press('Enter');
+  await expect(dialog).toContainText('Cette action est définitive.');
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
+  expect(mock.deletions).toEqual([]);
+
+  await remove.click();
+  const confirm = dialog.getByRole('button', { name: 'Supprimer définitivement' });
+  mock.fail();
+  await confirm.click();
+  await expect(dialog.getByRole('alert')).toContainText('indisponible');
+  await expect(dialog).toBeVisible();
+  await expect(page.getByText('Commande supprimée.')).toHaveCount(0);
+
+  mock.recover();
+  await confirm.click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByRole('main').getByRole('status')).toHaveText('Commande supprimée.');
+  await expect(page.getByText('Cette demande est introuvable.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Détail de la commande' })).toBeFocused();
+  expect(mock.deletions).toEqual(Array(2).fill(`/api/admin/customer-requests/${id}`));
 });
 
 test('demandes : le fournisseur reçoit un lien de photo sans les données du client', async ({

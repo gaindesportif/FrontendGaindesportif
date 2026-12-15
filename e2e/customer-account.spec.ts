@@ -492,10 +492,11 @@ test('compte : consultation et demande préparée WhatsApp, effacement et désac
   const popupPromise = context.waitForEvent('page');
   await page.getByTestId('product-whatsapp').click();
   const popup = await popupPromise;
-  await expect(page.getByRole('link', { name: 'Ouvrir WhatsApp' })).toHaveAttribute(
-    'href',
-    /^https:\/\/wa.me\//,
-  );
+  const whatsapp = page.getByRole('link', { name: 'Ouvrir WhatsApp' });
+  await expect(whatsapp).toHaveAttribute('href', /^https:\/\/wa.me\//);
+  const message = new URL((await whatsapp.getAttribute('href'))!).searchParams.get('text');
+  expect(message).toContain(`Photo : ${product.media[0].url}`);
+  expect(message).not.toContain('Verso avec flocage');
   await popup.close();
   await page.getByRole('link', { name: 'Suivre la demande' }).click();
   await expect(page.getByRole('main').getByText(product.name, { exact: true })).toBeVisible();

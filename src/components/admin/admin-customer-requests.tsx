@@ -2,8 +2,17 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { Camera, MapPin, MessageCircle, Package, Phone, RefreshCw, Share2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import {
+  Camera,
+  MapPin,
+  MessageCircle,
+  Package,
+  Phone,
+  RefreshCw,
+  Share2,
+  Trash2,
+} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { Dialog } from '@/components/dialog';
 import { OrderProgress } from '@/components/account/order-progress';
 import { FlockingPhoto } from '@/components/catalogue/flocking-photo';
@@ -17,6 +26,7 @@ import {
 import { adminFetch, adminError, formatAdminPrice } from '@/lib/admin-client';
 import { publicMediaSchema } from '@/lib/catalogue';
 import { requestStatusLabels } from '@/lib/customer-client';
+import { useAdminSession } from './admin-session';
 import styles from './admin.module.css';
 
 type Contact = {
@@ -61,7 +71,7 @@ const legacyTransitions: Record<OrderStatus, OrderStatus[]> = {
   delivered: [],
   cancelled: [],
 };
-const actionLabels: Record<OrderStatus, string> = {
+const actionLabels: Record<OrderStatus | 'delete', string> = {
   prepared: 'Préparer la demande',
   received: 'Confirmer la commande',
   preparing: 'Démarrer la préparation',
@@ -69,6 +79,7 @@ const actionLabels: Record<OrderStatus, string> = {
   ready: 'Marquer prête au retrait',
   delivered: 'Confirmer la remise',
   cancelled: 'Annuler la commande',
+  delete: 'Supprimer la commande',
 };
 const notifications: Record<string, string> = {
   queued: 'Confirmation e-mail en attente',
@@ -146,10 +157,12 @@ function OrderCard({
   entry,
   onChange,
   onShare,
+  onDelete,
 }: {
   entry: Entry;
   onChange: (status: OrderStatus) => void;
   onShare: (selection: SupplierSelection) => void;
+  onDelete?: () => void;
 }) {
   const order = entry.orderDetails;
   const client = order?.contact ?? entry.account;
@@ -293,6 +306,11 @@ function OrderCard({
               {actionLabels[status]}
             </button>
           ))}
+          {onDelete && (
+            <button className={styles.danger} type="button" onClick={onDelete}>
+              <Trash2 size={16} aria-hidden="true" /> {actionLabels.delete}
+            </button>
+          )}
         </div>
       </footer>
     </article>
@@ -300,6 +318,10 @@ function OrderCard({
 }
 
 export function AdminCustomerRequests({ reference }: { reference?: string }) {
+  const { user } = useAdminSession();
+  const canDelete = user?.role === 'owner';
+  const heading = useRef<HTMLHeadingElement>(null);
+  const focusHeadingAfterClose = useRef(false);
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
   const [data, setData] = useState<Result | null>(null);
@@ -310,7 +332,10 @@ export function AdminCustomerRequests({ reference }: { reference?: string }) {
   const [supplierRequest, setSupplierRequest] = useState<SupplierRequest | null>(null);
   const share = supplierRequest?.share;
   const [shareNotice, setShareNotice] = useState('');
-  const [choice, setChoice] = useState<{ entry: Entry; status: OrderStatus } | null>(null);
+  const [choice, setChoice] = useState<{ entry: Entry; status: OrderStatus | 'delete' } | null>(
+    null,
+  );
+  const deletingOrder = choice?.status === 'delete';
   useEffect(() => {
     let active = true;
     let fetching = false;
@@ -389,11 +414,30 @@ export function AdminCustomerRequests({ reference }: { reference?: string }) {
     }
   }
   async function confirm() {
-    if (!choice || pending) return;
+    if (!choice || pending || (choice.status === 'delete' && !canDelete)) return;
     setPending(true);
     setError('');
     setNotice('');
     try {
+      if (choice.status === 'delete') {
+        await adminFetch(`customer-requests/${choice.entry.id}`, { method: 'DELETE' });
+        const lastItemOnPage = data?.items.length === 1 && data.items[0].id === choice.entry.id;
+        setData((current) =>
+          current?.items.some(({ id }) => id === choice.entry.id)
+            ? {
+                ...current,
+                items: current.items.filter(({ id }) => id !== choice.entry.id),
+                total: current.total - 1,
+              }
+            : current,
+        );
+        setNotice('Commande supprimée.');
+        focusHeadingAfterClose.current = true;
+        setChoice(null);
+        if (!reference && page > 1 && lastItemOnPage) setPage((value) => value - 1);
+        else setRevision((value) => value + 1);
+        return;
+      }
       const result = await adminFetch<{ notification: string }>(
         `customer-requests/${choice.entry.id}/status`,
         {
@@ -426,7 +470,7 @@ export function AdminCustomerRequests({ reference }: { reference?: string }) {
     <section className={styles.orderWorkspace} aria-labelledby="orders-title">
       <header className={styles.ordersHeader}>
         <div>
-          <h1 id="orders-title" className={styles.title}>
+          <h1 id="orders-title" className={styles.title} ref={heading} tabIndex={-1}>
             {reference ? 'Détail de la commande' : 'Commandes clients'}
           </h1>
           <p>
@@ -481,6 +525,14 @@ export function AdminCustomerRequests({ reference }: { reference?: string }) {
             setError('');
             setChoice({ entry, status });
           }}
+          onDelete={
+            canDelete
+              ? () => {
+                  setError('');
+                  setChoice({ entry, status: 'delete' });
+                }
+              : undefined
+          }
         />
       ))}
       {data && data.total > 20 && (
@@ -576,7 +628,12 @@ export function AdminCustomerRequests({ reference }: { reference?: string }) {
         onClose={() => {
           if (!pending) setChoice(null);
         }}
-        title="Mettre à jour le suivi"
+        afterClose={() => {
+          if (!focusHeadingAfterClose.current) return;
+          focusHeadingAfterClose.current = false;
+          heading.current?.focus();
+        }}
+        title={deletingOrder ? actionLabels.delete : 'Mettre à jour le suivi'}
       >
         {choice && (
           <>
@@ -584,6 +641,11 @@ export function AdminCustomerRequests({ reference }: { reference?: string }) {
             <p>
               {choice.entry.productName} · {choice.entry.quantity} article(s)
             </p>
+            {deletingOrder && (
+              <p>
+                Cette action est définitive. La commande disparaîtra aussi de l’espace du client.
+              </p>
+            )}
             {choice.status === 'received' && (
               <p>
                 Confirmez après accord avec le client. Le suivi sera mis à jour.{' '}
@@ -608,11 +670,17 @@ export function AdminCustomerRequests({ reference }: { reference?: string }) {
               </button>
               <button
                 type="button"
-                className={styles.button}
+                className={deletingOrder ? styles.danger : styles.button}
                 disabled={pending}
                 onClick={() => void confirm()}
               >
-                {pending ? 'Enregistrement…' : 'Confirmer cette étape'}
+                {deletingOrder
+                  ? pending
+                    ? 'Suppression…'
+                    : 'Supprimer définitivement'
+                  : pending
+                    ? 'Enregistrement…'
+                    : 'Confirmer cette étape'}
               </button>
             </div>
           </>

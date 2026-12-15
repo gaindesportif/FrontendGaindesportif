@@ -28,6 +28,14 @@ export const ownReviewSchema = z.object({
     .object({ rating: z.number().int().min(1).max(5), comment: z.string().max(1000) })
     .nullable(),
 });
+export const customerCheckoutSchema = z.object({
+  id: z.uuid(),
+  unitPriceXof: z.number().int().positive(),
+  flockingShareToken: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{43}$/)
+    .optional(),
+});
 export const customerRequestsSchema = z.object({
   items: z
     .array(
@@ -53,6 +61,7 @@ export type CustomerUser = z.infer<typeof customerUserSchema>;
 export type WishlistResponse = z.infer<typeof customerWishlistSchema>;
 export type HistoryResponse = z.infer<typeof customerHistorySchema>;
 export type RequestsResponse = z.infer<typeof customerRequestsSchema>;
+export type CheckoutResponse = z.infer<typeof customerCheckoutSchema>;
 
 export class CustomerApiError extends Error {
   constructor(

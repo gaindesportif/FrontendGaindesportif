@@ -16,6 +16,7 @@ const allowedRoutes: Array<[RegExp, readonly string[]]> = [
   [/^auth\/username$/, ['PATCH']],
   [/^accounts$/, ['GET', 'POST']],
   [/^customer-requests$/, ['GET']],
+  [new RegExp(`^customer-requests/${ID}$`), ['DELETE']],
   [/^order-notifications\/config$/, ['GET']],
   [/^order-notifications\/(status|subscribe|unsubscribe)$/, ['POST']],
   [new RegExp(`^customer-requests/${ID}/status$`), ['PATCH']],

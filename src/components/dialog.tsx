@@ -5,6 +5,7 @@ import { X } from 'lucide-react';
 export function Dialog({
   open,
   onClose,
+  afterClose,
   title,
   children,
   className = '',
@@ -13,6 +14,7 @@ export function Dialog({
 }: {
   open: boolean;
   onClose: () => void;
+  afterClose?: () => void;
   title: string;
   children: ReactNode;
   className?: string;
@@ -42,7 +44,11 @@ export function Dialog({
       id={id}
       className={`dialog ${className}`}
       aria-label={title}
-      onCancel={onClose}
+      onClose={afterClose}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
       onKeyDown={(event) => {
         if (event.key !== 'Tab') return;
         const elements = Array.from(

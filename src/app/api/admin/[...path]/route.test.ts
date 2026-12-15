@@ -202,6 +202,36 @@ describe('BFF administration', () => {
     expect(String(fetch.mock.calls[0][0])).toBe(`http://backend:4000/api/v1/admin/${query}`);
     expect(fetch.mock.calls[0][1].headers.Authorization).toBe(`Bearer ${session}`);
   });
+  it('relaie uniquement la suppression authentifiée d’une commande individuelle', async () => {
+    vi.stubEnv('BACKEND_URL', 'http://backend:4000');
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetch);
+    const path = 'customer-requests/33333333-3333-4333-8333-333333333333';
+    const origin = 'http://localhost:3000';
+    const options = { origin, cookie: true };
+    expect(
+      (await DELETE(incoming('customer-requests', 'DELETE', options), context('customer-requests')))
+        .status,
+    ).toBe(405);
+    expect((await GET(incoming(path, 'GET', { cookie: true }), context(path))).status).toBe(405);
+    expect((await DELETE(incoming(path, 'DELETE', { cookie: true }), context(path))).status).toBe(
+      403,
+    );
+    expect((await DELETE(incoming(path, 'DELETE', { origin }), context(path))).status).toBe(401);
+    expect(fetch).not.toHaveBeenCalled();
+    expect((await DELETE(incoming(path, 'DELETE', options), context(path))).status).toBe(403);
+    const deleted = await DELETE(incoming(path, 'DELETE', options), context(path));
+    expect(deleted.status).toBe(204);
+    expect(deleted.headers.get('cache-control')).toContain('no-store');
+    expect(String(fetch.mock.calls[1][0])).toBe(`http://backend:4000/api/v1/admin/${path}`);
+    expect(fetch.mock.calls[1][1]).toMatchObject({
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${session}` },
+    });
+  });
   it('refuse les fichiers multipart et les corps JSON volumineux', async () => {
     const request = new NextRequest('http://localhost:3000/api/admin/products', {
       method: 'POST',

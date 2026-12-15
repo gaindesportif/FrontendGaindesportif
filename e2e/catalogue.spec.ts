@@ -373,6 +373,7 @@ test('fiche maillot : le flocage et les options survivent à la connexion et sui
   await page.route('**/api/catalogue/produit-test', (route) => route.fulfill({ json: product }));
   await context.route('https://wa.me/**', (route) => route.fulfill({ body: 'WhatsApp simulé' }));
   const attempts: Record<string, unknown>[] = [];
+  const flockingShareToken = 's'.repeat(43);
   await page.route('**/api/customer/requests/checkout', (route) => {
     attempts.push(route.request().postDataJSON());
     return route.fulfill(
@@ -380,7 +381,11 @@ test('fiche maillot : le flocage et les options survivent à la connexion et sui
         ? { status: 503, json: { message: 'Réseau de recette indisponible' } }
         : {
             status: 201,
-            json: { id: 'b444821f-5220-43c0-99a1-5fb80f3a3e7b', unitPriceXof: 17000 },
+            json: {
+              id: 'b444821f-5220-43c0-99a1-5fb80f3a3e7b',
+              unitPriceXof: 17000,
+              flockingShareToken,
+            },
           },
     );
   });
@@ -552,6 +557,10 @@ test('fiche maillot : le flocage et les options survivent à la connexion et sui
   expect(message).toContain(deliveryTime);
   expect(message).toContain('Flocage : sidy Ndiaye · N° 07');
   expect(message).toContain('Couleur du flocage : Rouge');
+  expect(message).toContain(`Photo : ${product.media[0].url}`);
+  expect(message).toContain(
+    `Verso avec flocage : ${new URL(`/fournisseur/flocage/${flockingShareToken}`, page.url()).href}`,
+  );
 });
 
 test('fiche maillot historique : le flocage attend la photo du verso', async ({ page }) => {
