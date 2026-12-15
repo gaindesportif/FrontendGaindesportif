@@ -21,7 +21,8 @@ export default function Privacy() {
         Gaindé Sportif reçoit votre nom, votre adresse email, votre téléphone, le sujet et le
         contenu du message, avec votre accord. Ces informations servent à traiter votre demande et à
         vous recontacter. Elles sont enregistrées dans la base PostgreSQL du serveur de Gaindé
-        Sportif. Des sauvegardes privées et chiffrées au repos sont conservées chez Backblaze B2,
+        Sportif. La demande est transmise par e-mail à l’équipe commerciale pour qu’elle puisse vous
+        répondre. Des sauvegardes privées et chiffrées au repos sont conservées chez Backblaze B2,
         dans sa région États-Unis Est. Le cadre de ces traitements et de ces hébergements doit être
         validé par l’entreprise avant lancement.
       </p>
@@ -67,7 +68,7 @@ export default function Privacy() {
         doit confirmer les modalités et la durée de conservation avant publication.
       </p>
       <p className="small muted">
-        Mise à jour : 21 octobre 2026. Aucun outil publicitaire ni mesure d’audience tiers ajouté à
+        Mise à jour : 15 décembre 2026. Aucun outil publicitaire ni mesure d’audience tiers ajouté à
         cette version.
       </p>
     </section>
