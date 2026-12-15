@@ -11,7 +11,7 @@ export function CatalogueImage({
   sizes,
   priority = false,
 }: {
-  media: PublicMedia;
+  media: Pick<PublicMedia, 'url' | 'alt'>;
   sizes: string;
   priority?: boolean;
 }) {

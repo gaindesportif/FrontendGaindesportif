@@ -566,6 +566,115 @@ test('compte : suivi des commandes récentes et anciennes avec reprise après pa
   await expect(recent.getByText(`Référence ${order.id}`)).toBeVisible();
 });
 
+test('compte : les commandes affichent leurs photos et le flocage sur le verso', async ({
+  page,
+}) => {
+  const fixture = await mockCustomer(page, { user: alice });
+  const image = 'https://res.cloudinary.com/gainde-test/image/upload/commande-recto.webp';
+  const backImage = 'https://res.cloudinary.com/gainde-test/image/upload/commande-verso.webp';
+  const catalogueBack = 'https://res.cloudinary.com/gainde-test/image/upload/catalogue-verso.webp';
+  const flocking = {
+    name: 'Fall de recette',
+    number: '07',
+    inkColor: 'bleu',
+    namePosition: { x: 39, y: 32 },
+    numberPosition: { x: 58, y: 61 },
+  };
+  const details = {
+    contact: { ...contact, displayName: alice.displayName, email: alice.email },
+    fulfillment: 'pickup',
+    image,
+    backImage,
+  };
+  const order = {
+    id: product.id,
+    product: {
+      ...product,
+      media: [
+        { ...product.media[0], view: 'front' },
+        {
+          ...product.media[0],
+          id: 'catalogue-verso',
+          url: catalogueBack,
+          position: 1,
+          view: 'back',
+        },
+      ],
+    },
+    productName: 'Maillot avec flocage',
+    productSlug: product.slug,
+    priceXof: product.priceXof,
+    quantity: 1,
+    size: 'M',
+    color: 'Blanc',
+    createdAt: '2026-10-21T20:40:00Z',
+    orderDetails: { ...details, flocking },
+  };
+  const plain = {
+    ...order,
+    id: '44444444-4444-4444-8444-444444444444',
+    productName: 'Maillot standard de recette',
+    orderDetails: details,
+  };
+  const legacy = {
+    ...order,
+    id: '55555555-5555-4555-8555-555555555555',
+    productName: 'Ancienne demande avec une seule photo',
+    product,
+    orderDetails: null,
+  };
+  fixture.prepared.set(alice.id, [order, plain, legacy]);
+  await page.goto('/compte?onglet=requests');
+
+  const personalizedCard = page.getByRole('article').filter({ hasText: order.productName });
+  const front = personalizedCard.getByRole('img', { name: 'Recto du produit' });
+  const back = personalizedCard.getByRole('img', { name: 'Verso du maillot' });
+  await expect(front).toHaveAttribute('src', image);
+  await expect(back).toHaveAttribute('src', backImage);
+  await expect(
+    personalizedCard.locator('figcaption').getByText('Recto', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    personalizedCard.locator('figcaption').getByText('Verso avec flocage', { exact: true }),
+  ).toBeVisible();
+  await back.scrollIntoViewIfNeeded();
+  await expect
+    .poll(() => back.evaluate((photo: HTMLImageElement) => photo.naturalWidth))
+    .toBeGreaterThan(0);
+  const photo = (await back.boundingBox())!;
+  for (const [label, position] of [
+    [flocking.name, flocking.namePosition],
+    [flocking.number, flocking.numberPosition],
+  ] as const) {
+    const imprint = back.locator('..').getByText(label, { exact: true });
+    await expect(imprint).toBeVisible();
+    await expect(imprint).toHaveCSS('color', 'rgb(22, 59, 168)');
+    const layer = (await imprint.boundingBox())!;
+    expect(
+      Math.abs(layer.x + layer.width / 2 - (photo.x + (photo.width * position.x) / 100)),
+    ).toBeLessThan(1);
+    expect(
+      Math.abs(layer.y + layer.height / 2 - (photo.y + (photo.height * position.y) / 100)),
+    ).toBeLessThan(1);
+  }
+
+  const plainCard = page.getByRole('article').filter({ hasText: plain.productName });
+  await expect(plainCard.getByRole('img', { name: 'Recto du produit' })).toHaveAttribute(
+    'src',
+    image,
+  );
+  await expect(plainCard.getByRole('img', { name: 'Verso du produit' })).toHaveAttribute(
+    'src',
+    backImage,
+  );
+  await expect(plainCard.locator('figcaption').getByText('Verso', { exact: true })).toBeVisible();
+  await expect(plainCard.getByText('Verso avec flocage')).toHaveCount(0);
+
+  const legacyCard = page.getByRole('article').filter({ hasText: legacy.productName });
+  await expect(legacyCard.getByRole('img')).toHaveAttribute('src', product.media[0].url);
+  await expect(legacyCard.getByRole('img', { name: /verso/i })).toHaveCount(0);
+});
+
 test('compte : la remise ouvre la notation et l’acheteur peut modifier son avis', async ({
   page,
 }) => {

@@ -16,11 +16,13 @@ export function FlockingPhoto({
   value,
   onMove,
   light = false,
+  loading,
 }: {
   url: string;
   value: OrderFlocking;
   onMove?: (layer: Layer, position: Placement) => void;
   light?: boolean;
+  loading?: 'eager' | 'lazy';
 }) {
   const drag = useRef<{ layer: Layer; id: number; x: number; y: number } | null>(null);
   const [aspectRatio, setAspectRatio] = useState(0);
@@ -73,6 +75,7 @@ export function FlockingPhoto({
         src={url}
         alt="Verso du maillot"
         draggable={false}
+        loading={loading}
         referrerPolicy="no-referrer"
         onLoad={
           onMove

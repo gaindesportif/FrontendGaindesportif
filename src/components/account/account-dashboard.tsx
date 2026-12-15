@@ -2,11 +2,18 @@
 import Link from 'next/link';
 import { OrderContactFields } from './order-contact-fields';
 import { OrderProgress } from './order-progress';
-import { deliveryTimeLabel, flockingInks, orderSteps, readContact } from '@/lib/boutique-order';
+import {
+  deliveryTimeLabel,
+  flockingInks,
+  orderSteps,
+  readContact,
+  usesLightFlocking,
+} from '@/lib/boutique-order';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { ArrowRight, Heart, History, LogOut, MessageCircle, RefreshCw, Trash2 } from 'lucide-react';
 import { CatalogueImage } from '@/components/catalogue/catalogue-image';
+import { FlockingPhoto } from '@/components/catalogue/flocking-photo';
 import {
   OrderReviewDialog,
   ReviewSavedNotice,
@@ -298,6 +305,61 @@ function BrowsingHistory({ userId }: { userId: string }) {
     </section>
   );
 }
+const orderPhotoSizes = '(max-width: 480px) 42vw, 170px';
+
+function OrderPhotos({ item }: { item: RequestsResponse['items'][number] }) {
+  const details = item.orderDetails;
+  const media = item.product?.media ?? [];
+  const front =
+    details?.image ??
+    media.find(({ view }) => view === 'front')?.url ??
+    media.find(({ view }) => view !== 'back')?.url;
+  const back = details?.backImage ?? media.find(({ view }) => view === 'back')?.url;
+  const flocking = details?.backImage ? details.flocking : undefined;
+  if (!front && !back) return null;
+
+  return (
+    <div className={styles.orderPhotos} role="group" aria-label="Photos du produit commandé">
+      {front && front !== back && (
+        <figure>
+          <div className={styles.orderPhotoImage}>
+            <CatalogueImage
+              key={front}
+              media={{ url: front, alt: 'Recto du produit' }}
+              sizes={orderPhotoSizes}
+            />
+          </div>
+          <figcaption>Recto</figcaption>
+        </figure>
+      )}
+      {back && (
+        <figure>
+          {flocking ? (
+            <FlockingPhoto
+              key={back}
+              url={back}
+              value={flocking}
+              light={usesLightFlocking(
+                details?.flockingPreviewColor ?? (item.product?.previewColor || item.color),
+              )}
+              loading="lazy"
+            />
+          ) : (
+            <div className={styles.orderPhotoImage}>
+              <CatalogueImage
+                key={back}
+                media={{ url: back, alt: 'Verso du produit' }}
+                sizes={orderPhotoSizes}
+              />
+            </div>
+          )}
+          <figcaption>{flocking ? 'Verso avec flocage' : 'Verso'}</figcaption>
+        </figure>
+      )}
+    </div>
+  );
+}
+
 function WhatsappRequests({
   userId,
   reviewPrompts,
@@ -423,34 +485,39 @@ function WhatsappRequests({
                     {statusLabel}
                   </span>
                 </header>
-                <p className={styles.description}>
-                  Quantité souhaitée : {item.quantity}
-                  {item.size ? ` · Taille : ${item.size}` : ''}
-                  {item.color ? ` · Couleur : ${item.color}` : ''}
-                </p>
-                {details && (
-                  <>
+                <div className={styles.orderBody}>
+                  <div className={styles.orderDetails}>
                     <p className={styles.description}>
-                      {details.fulfillment === 'delivery'
-                        ? `Livraison · ${details.contact.locality}, ${details.contact.region}`
-                        : 'Retrait'}
-                      {details.edition
-                        ? ` · ${details.edition === 'player' ? 'Player' : 'Fan'}`
-                        : ''}
-                      {details.age ? ` · ${details.age} ans` : ''}
+                      Quantité souhaitée : {item.quantity}
+                      {item.size ? ` · Taille : ${item.size}` : ''}
+                      {item.color ? ` · Couleur : ${item.color}` : ''}
                     </p>
-                    {details.fulfillment === 'delivery' &&
-                      status !== 'delivered' &&
-                      status !== 'cancelled' && <p>{deliveryTimeLabel}</p>}
-                    {details.flocking && (
-                      <p>
-                        Flocage · {details.flocking.name} · N° {details.flocking.number}
-                        {details.flocking.inkColor &&
-                          ` · ${flockingInks[details.flocking.inkColor].label}`}
-                      </p>
+                    {details && (
+                      <>
+                        <p className={styles.description}>
+                          {details.fulfillment === 'delivery'
+                            ? `Livraison · ${details.contact.locality}, ${details.contact.region}`
+                            : 'Retrait'}
+                          {details.edition
+                            ? ` · ${details.edition === 'player' ? 'Player' : 'Fan'}`
+                            : ''}
+                          {details.age ? ` · ${details.age} ans` : ''}
+                        </p>
+                        {details.fulfillment === 'delivery' &&
+                          status !== 'delivered' &&
+                          status !== 'cancelled' && <p>{deliveryTimeLabel}</p>}
+                        {details.flocking && (
+                          <p>
+                            Flocage · {details.flocking.name} · N° {details.flocking.number}
+                            {details.flocking.inkColor &&
+                              ` · ${flockingInks[details.flocking.inkColor].label}`}
+                          </p>
+                        )}
+                      </>
                     )}
-                  </>
-                )}
+                  </div>
+                  <OrderPhotos item={item} />
+                </div>
                 {status !== 'cancelled' && (
                   <OrderProgress status={status} fulfillment={details?.fulfillment} />
                 )}

@@ -282,6 +282,50 @@
       sans-serif;
     letter-spacing: -0.02em;
   }
+  .orderBody {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+    justify-content: space-between;
+    gap: clamp(12px, 2vw, 24px);
+    margin-bottom: 12px;
+  }
+  .orderDetails {
+    flex: 1 1 18rem;
+    min-width: 0;
+  }
+  .orderPhotos {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 10px;
+    width: min(100%, 22rem);
+  }
+  .orderPhotos figure {
+    overflow: hidden;
+    margin: 0;
+    border: 1px solid #d9d9cd;
+    border-radius: 10px;
+    background: #fff;
+  }
+  .orderPhotos figure > div {
+    border-radius: 0;
+  }
+  .orderPhotos figcaption {
+    padding: 6px 4px;
+    text-align: center;
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: #284b2b;
+    background: #f6f6ef;
+  }
+  .orderPhotoImage {
+    position: relative;
+    aspect-ratio: 1;
+  }
+  .orderPhotoImage img {
+    object-fit: contain;
+  }
   .orderStatus {
     display: inline-block;
     border-radius: 999px;
