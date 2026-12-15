@@ -205,7 +205,7 @@ function SizeChoices({
   onChange: (value: string) => void;
 }) {
   return (
-    <fieldset className={styles.sizes}>
+    <fieldset className={styles.sizes} id="product-sizes" tabIndex={-1}>
       <legend>{child ? 'Taille enfant' : 'Taille'}</legend>
       <div className={styles.sizeOptions}>
         {options.map((option) => (
@@ -278,8 +278,8 @@ function ProductRequest({
   const maximum = Math.min(99, product.stockQuantity);
   const amount = Number(quantity);
   const validQuantity = Number.isInteger(amount) && amount >= 1 && amount <= maximum;
-  const missingOptions =
-    (kid ? !age : product.sizes.length > 0 && !size) || (product.colors.length > 0 && !color);
+  const missingSize = kid ? !age : adultSizes.length > 0 && !size;
+  const missingOptions = missingSize || (product.colors.length > 0 && !color);
   const canApplyFlocking = validFlockingName(flocking.name) && validFlockingNumber(flocking.number);
   const orderFlocking = includeFlocking ? appliedFlocking : null;
   const validFlocking = !includeFlocking || Boolean(orderFlocking);
@@ -578,6 +578,14 @@ function ProductRequest({
               {validQuantity ? formatXof(unitPrice * amount) : '—'}
             </strong>
           </p>
+          {missingSize && (
+            <p id="product-size-hint" className={styles.orderError} role="status">
+              <a className={styles.textLink} href="#product-sizes">
+                Choisissez une taille{kid ? ' enfant' : ''}
+              </a>{' '}
+              pour commander.
+            </p>
+          )}
           {status === 'loading' ? (
             <p role="status">Vérification de votre session…</p>
           ) : !user ? (
@@ -616,6 +624,7 @@ function ProductRequest({
               data-testid="product-whatsapp"
               type="submit"
               className="button button-dark"
+              aria-describedby={missingSize ? 'product-size-hint' : undefined}
               disabled={pending || !validQuantity || missingOptions || !validFlocking}
             >
               {pending ? 'Préparation…' : 'Commander sur WhatsApp'}{' '}

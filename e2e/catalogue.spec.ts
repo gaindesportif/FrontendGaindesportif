@@ -757,6 +757,39 @@ test('accueil : erreur, reprise, données refusées et accessibilité de la sél
   await expect(selection.getByTestId('catalogue-card')).toHaveCount(0);
 });
 
+test('fiche : le choix de taille explique pourquoi le bouton de commande est désactivé', async ({
+  page,
+}) => {
+  await mockImages(page);
+  await signInFixture(page);
+  await page.route('**/api/catalogue/produit-test', (route) => route.fulfill({ json: product }));
+  await page.goto('/boutique/produit-test');
+  await page.getByLabel('Couleur', { exact: true }).selectOption('Vert');
+  const order = page.getByTestId('product-whatsapp');
+  const sizes = page.getByRole('group', { name: 'Taille', exact: true });
+  const adultHint = page.getByRole('link', { name: 'Choisissez une taille', exact: true });
+  await expect(adultHint).toBeVisible();
+  await expect(order).toBeDisabled();
+  await expect(order).toHaveAccessibleDescription('Choisissez une taille pour commander.');
+  await adultHint.press('Enter');
+  await expect(sizes).toBeFocused();
+  await sizes.getByRole('radio', { name: 'M', exact: true }).check();
+  await expect(adultHint).toHaveCount(0);
+  await expect(order).toBeEnabled();
+
+  await page.getByLabel('Coupe', { exact: true }).selectOption('kid');
+  const childHint = page.getByRole('link', { name: 'Choisissez une taille enfant', exact: true });
+  await expect(childHint).toBeVisible();
+  await expect(order).toBeDisabled();
+  await expect(order).toHaveAccessibleDescription('Choisissez une taille enfant pour commander.');
+  await page
+    .getByRole('group', { name: 'Taille enfant', exact: true })
+    .getByRole('radio', { name: '8 ans', exact: true })
+    .check();
+  await expect(childHint).toHaveCount(0);
+  await expect(order).toBeEnabled();
+});
+
 test('fiche : stock affiché, quantité bornée et rupture sans demande WhatsApp', async ({
   page,
 }) => {

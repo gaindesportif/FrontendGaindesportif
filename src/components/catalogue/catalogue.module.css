@@ -704,6 +704,7 @@
   .sizes {
     grid-column: 1 / -1;
     min-width: 0;
+    scroll-margin-top: 7rem;
   }
   .sizes legend {
     margin-bottom: 0.45rem;
